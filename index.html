@@ -34,11 +34,16 @@
 
                 <div id="particle-count" class="editing-ui"></div>
 
+                <input type="text" id="text-input" class="editing-ui" placeholder="type a word + Enter" maxlength="24" autocomplete="off"/>
+                <div id="text-hint" class="editing-ui">press Enter to spawn your word as liquid</div>
+
                 <div class="slider-label simulating-ui">Fluidity</div>
                 <div id="fluidity-slider" class="slider simulating-ui"></div>
 
                 <div class="slider-label simulating-ui">Speed</div>
                 <div id="speed-slider" class="slider simulating-ui"></div>
+
+                <div id="hold-shape-button" class="simulating-ui">Gravity: On</div>
             </div>
 
 
@@ -84,6 +89,7 @@
         <script src="renderer.js"></script>
         <script src="simulatorrenderer.js"></script>
         <script src="slider.js"></script>
+        <script src="text2fluid.js"></script>
         <script src="fluidparticles.js"></script>
 
         <script>

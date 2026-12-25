@@ -419,6 +419,8 @@ var Simulator = (function () {
 
             .uniform1f('u_timeStep', timeStep)
 
+            .uniform1f('u_gravity', this.gravity)
+
             .uniform3f('u_mouseVelocity', mouseVelocity[0], mouseVelocity[1], mouseVelocity[2])
 
             .uniform3f('u_gridResolution', this.gridResolutionX, this.gridResolutionY, this.gridResolutionZ)

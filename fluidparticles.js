@@ -125,6 +125,36 @@ var FluidParticles = (function () {
             }).bind(this));
 
 
+            ////////////////////////////////////////////////////////
+            // text-to-fluid input
+
+            this.textShapePositions = null; //set when the user spawns a word
+            this.lastTextSpawned = '';
+
+            this.textInput = document.getElementById('text-input');
+            this.textHint = document.getElementById('text-hint');
+
+            this.textInput.addEventListener('keydown', (function (event) {
+                event.stopPropagation(); //don't let typing trigger camera/box keys
+                if (event.key !== 'Enter') return;
+
+                var text = this.textInput.value.trim();
+                if (text.length === 0) return;
+
+                this.spawnText(text);
+            }).bind(this));
+
+            // gravity toggle (hold shape in zero-G)
+            this.simulatorRenderer.simulator.gravity = 1.0;
+            this.holdShapeButton = document.getElementById('hold-shape-button');
+            this.holdShapeButton.addEventListener('click', (function () {
+                var sim = this.simulatorRenderer.simulator;
+                sim.gravity = sim.gravity === 1.0 ? 0.0 : 1.0;
+                this.holdShapeButton.textContent = sim.gravity === 1.0 ? 'Gravity: On' : 'Gravity: Off — hold shape';
+                this.holdShapeButton.classList.toggle('hold-active', sim.gravity === 0.0);
+            }).bind(this));
+
+
             this.redrawUI();
 
 
@@ -301,12 +331,42 @@ var FluidParticles = (function () {
         return desiredParticleCount;
     }
 
+    //spawn the user's typed word as the particle shape (one-shot: next Start uses it)
+    FluidParticles.prototype.spawnText = function (text) {
+        var positions = TextShape.getParticlePositions(text, 32768);
+        if (!positions || positions.length === 0) {
+            this.textHint.textContent = 'could not shape that word — try something simpler';
+            return;
+        }
+        this.textShapePositions = positions;
+        this.lastTextSpawned = text;
+
+        if (this.state === State.EDITING) {
+            this.startSimulation();
+        }
+
+        this.textHint.innerHTML = 'spawned &ldquo;' + text.replace(/</g, '&lt;') + '&rdquo; &mdash; press Start to respawn';
+    }
+
     //begin simulation using boxes from box editor
     //EDITING -> SIMULATING
     FluidParticles.prototype.startSimulation = function () {
         this.state = State.SIMULATING;
 
-        var desiredParticleCount = this.getParticleCount(); //theoretical number of particles
+        var gridCells = GRID_WIDTH * GRID_HEIGHT * GRID_DEPTH * this.gridCellDensity;
+
+        //assuming x:y:z ratio of 2:1:1
+        var gridResolutionY = Math.ceil(Math.pow(gridCells / 2, 1.0 / 3.0));
+        var gridResolutionZ = gridResolutionY * 1;
+        var gridResolutionX = gridResolutionY * 2;
+
+        var totalGridCells = gridResolutionX * gridResolutionY * gridResolutionZ;
+
+        var usingText = this.textShapePositions !== null;
+        var desiredParticleCount = usingText
+            ? totalGridCells * PARTICLES_PER_CELL * 0.35 //text occupies a thin slab — fewer cells filled than a box
+            : this.getParticleCount(); //theoretical number of particles
+
         var particlesWidth = 512; //we fix particlesWidth
         var particlesHeight = Math.ceil(desiredParticleCount / particlesWidth); //then we calculate the particlesHeight that produces the closest particle count
 
@@ -314,6 +374,16 @@ var FluidParticles = (function () {
         var particlePositions = [];
         
         var boxEditor = this.boxEditor;
+
+        if (usingText) {
+            //pad/truncate the text shape to exactly particleCount — reset() reads exactly that many
+            var shape = this.textShapePositions;
+            particlePositions = new Array(particleCount);
+            for (var i = 0; i < particleCount; ++i) {
+                particlePositions[i] = shape[i % shape.length];
+            }
+            this.textShapePositions = null; //consumed — respawn with Enter
+        } else {
 
         var totalVolume = 0;
         for (var i = 0; i < boxEditor.boxes.length; ++i) {
@@ -339,13 +409,7 @@ var FluidParticles = (function () {
             particlesCreatedSoFar += particlesInBox;
         }
 
-        var gridCells = GRID_WIDTH * GRID_HEIGHT * GRID_DEPTH * this.gridCellDensity;
-
-        //assuming x:y:z ratio of 2:1:1
-        var gridResolutionY = Math.ceil(Math.pow(gridCells / 2, 1.0 / 3.0));
-        var gridResolutionZ = gridResolutionY * 1;
-        var gridResolutionX = gridResolutionY * 2;
-
+        }
 
         var gridSize = [GRID_WIDTH, GRID_HEIGHT, GRID_DEPTH];
         var gridResolution = [gridResolutionX, gridResolutionY, gridResolutionZ];

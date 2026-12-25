@@ -13,6 +13,45 @@ body {
     -ms-user-select: none;
 }
 
+#text-input {
+    width: 180px;
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 4px;
+    color: white;
+    font-family: 'Asap', sans-serif;
+    font-size: 13px;
+    outline: none;
+    margin-bottom: 4px;
+}
+
+#text-input:focus {
+    border-color: rgba(255, 255, 255, 0.8);
+}
+
+#text-input::placeholder {
+    color: rgba(255, 255, 255, 0.45);
+}
+
+#text-hint {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
+    margin-bottom: 15px;
+}
+
+#hold-shape-button {
+    font-size: 14px;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    margin-top: 15px;
+}
+
+#hold-shape-button.hold-active {
+    color: #7ec8ff;
+}
+
 #start-button {
     font-size: 16px;
     color: white;
