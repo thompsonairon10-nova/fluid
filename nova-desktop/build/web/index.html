@@ -49,10 +49,6 @@ body{overflow:hidden}
 .transcript article.powers p{color:#d2dadd}
 .transcript article.status{color:#8c979d;text-align:right;align-self:flex-end;font-size:13px}
 .transcript article.status p{font-size:13px;color:#999}
-.transcript article.narration{text-align:left;align-self:stretch;color:#b9c5c8;font-size:12px;border-left:2px solid #52666b;padding-left:8px}
-.transcript article.narration.narration-completed{border-left-color:#6fc8a4}.transcript article.narration.narration-failed{border-left-color:#e27f86}.transcript article.narration.narration-blocked{border-left-color:#e4b86f}.transcript article.narration.narration-cancelled{border-left-color:#b4a1d6}
-.transcript article.narration summary{cursor:pointer;color:#d8e2e4;list-style:none}.transcript article.narration summary::-webkit-details-marker{display:none}.transcript article.narration summary:before{content:'▸';display:inline-block;width:14px;color:#87979b}.transcript article.narration details[open] summary:before{content:'▾'}
-.transcript article.narration .narration-meta{margin-top:4px;color:#9aa9ad;white-space:pre-wrap}.transcript article.narration .narration-log{margin:7px 0 0;padding:7px;background:#080b0c;border:1px solid #252e31;border-radius:6px;color:#b5c6c9;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:180px;overflow:auto;white-space:pre-wrap}
 @media(max-width:1150px){.stage.has-chat .scene{width:calc(100% - min(33vw,340px) - 10px);justify-self:start}.stage.has-chat .scene canvas{width:min(100%,77dvh,740px)}.transcript{width:min(33vw,340px);right:0}}
 @media(max-width:700px){.stage.has-chat .scene{width:calc(100% - 41vw - 8px)}.transcript{width:41vw;padding:18px 2px 10px 5px;gap:12px}.transcript article,.transcript article p{font-size:14px}.transcript article .who{font-size:11px}}
 
@@ -1128,7 +1124,7 @@ class FrameQuality{
 class Transcript {
  constructor(limit=60){this.limit=limit;this.items=[];this.sequence=0;this.reply=null;}
  push(role,text){
-  if(!['user','powers','status','narration'].includes(role))throw Error('Unknown message role');
+  if(!['user','powers','status'].includes(role))throw Error('Unknown message role');
   const entry={id:++this.sequence,role,text:String(text??'').slice(0,100000)};
   this.items.push(entry);
   if(this.items.length>this.limit)this.items.splice(0,this.items.length-this.limit);
@@ -1145,13 +1141,6 @@ class Transcript {
   this.reply.text=String(text??'').slice(0,100000);const completed=this.reply;this.reply=null;return completed;
  }
  status(text){return this.push('status',text);}
- narration(item,update=false){
-  const id=String(item?.id||'');let entry=this.items.find(x=>x.role==='narration'&&x.narrationId===id);
-  if(!entry){entry={id:++this.sequence,role:'narration',narrationId:id,narration:{}};this.items.push(entry);}
-  entry.narration={...entry.narration,...item};entry.text=entry.narration.doing||entry.narration.result||'Working…';
-  if(this.items.length>this.limit)this.items.splice(0,this.items.length-this.limit);
-  return entry;
- }
  restoreMessages(messages){
   if(!Array.isArray(messages)||this.items.length)return;
   for(const message of messages.slice(-this.limit)){
@@ -1161,7 +1150,6 @@ class Transcript {
    this.push(role,content);
   }
  }
- restoreNarration(items){for(const item of Array.isArray(items)?items:[])this.narration(item);}
 }
 
 // terminal.js
@@ -1858,14 +1846,6 @@ function syncTranscript(){
    row=document.createElement('article');row.className=entry.role;
    rail.append(row);rows.set(entry.id,row);
   }
-  if(entry.role==='narration'){
-   const n=entry.narration||{},open=row.querySelector('details')?.open===true;row.className=`narration narration-${n.status||'running'}`;row.replaceChildren();
-   const details=document.createElement('details');details.open=open;
-   const summary=document.createElement('summary');summary.textContent=`${String(n.status||'running').toUpperCase()} · ${n.doing||n.result||'Working…'}`;details.append(summary);
-   const meta=document.createElement('div');meta.className='narration-meta';meta.textContent=[n.why?`Why: ${n.why}`:'',n.using?`Using: ${n.using}`:'',n.progress?`Progress: ${n.progress}`:'',n.result?`Result: ${n.result}`:'',n.error?`Error: ${n.error}`:'',n.next?`Next: ${n.next}`:'',n.status==='running'?'Awaiting confirmed result':n.confirmed===true?'Confirmed result':n.assumption===true?'Assumption / not yet confirmed':''].filter(Boolean).join('\n');details.append(meta);
-   if(n.log){const log=document.createElement('pre');log.className='narration-log';log.textContent=n.log;details.append(log)}
-   row.append(details);continue;
-  }
   const label=document.createElement('span');label.className='who';label.textContent=entry.role==='user'?'You':entry.role==='powers'?'Powers':'';
   const content=document.createElement('p');content.textContent=entry.text||'';row.replaceChildren(label,content);
  }
@@ -1912,9 +1892,9 @@ window.powersNativeEvent=(event)=>{
    feedback.textContent=connected?'Local Powers service responded.':'Powers service unavailable.';
    break;
   case 'narration-history':
-   transcript.restoreMessages(event.messages);transcript.restoreNarration(event.items);syncTranscript();break;
+   transcript.restoreMessages(event.messages);syncTranscript();break;
   case 'narration':case 'narration-update':
-   transcript.narration(event);syncTranscript();break;
+   showStatus(`${String(event.status||'running').toUpperCase()} · ${event.doing||event.result||'Working…'}`);break;
   case 'narration-setting':
    showStatus(`Live narration ${event.enabled===true?'enabled':'disabled'}.`);break;
   case 'state':
