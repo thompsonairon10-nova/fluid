@@ -4,6 +4,11 @@
   "type": "module",
   "main": "src/main.mjs",
   "description": "Electron desktop body for the existing Nova Powers CLI",
+  "scripts": {
+    "build:web": "node build-web.mjs build/web",
+    "verify:layout": "node --check src/main.mjs && node --check src/embedded-powers.mjs",
+    "package:darwin-x64": "npm run build:web && echo 'Electron packager must be installed from the pinned lockfile before packaging.'"
+  },
   "engines": {
     "node": ">=22"
   }
