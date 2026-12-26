@@ -7,7 +7,7 @@
   "scripts": {
     "build:web": "node build-web.mjs build/web",
     "verify:layout": "node --check src/main.mjs && node --check src/embedded-powers.mjs",
-    "package:darwin-x64": "npm run build:web && echo 'Electron packager must be installed from the pinned lockfile before packaging.'"
+    "package:darwin-x64": "npm run build:web && echo 'ERROR: Electron packager dependency is not yet pinned; refusing to claim a package build.' >&2 && exit 1"
   },
   "engines": {
     "node": ">=22"
