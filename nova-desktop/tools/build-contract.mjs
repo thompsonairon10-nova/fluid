@@ -35,6 +35,19 @@ export async function verifyPackagedRenderer(path) {
   }
   return { path, digest, data };
 }
+export async function verifyCliEngineRegistry({ cliRoot, runtimeRoot }) {
+  const required = ['learning', 'building', 'debugging', 'coding', 'cloning', 'reverse'];
+  const sourcePath = join(resolve(cliRoot), 'nova-engines.mjs');
+  const runtimePath = join(resolve(runtimeRoot), 'nova-engines.mjs');
+  await requireFile(sourcePath);
+  await requireFile(runtimePath);
+  const [source, runtime] = await Promise.all([readFile(sourcePath, 'utf8'), readFile(runtimePath, 'utf8')]);
+  if (sha256(source) !== sha256(runtime)) throw Error('CLI engine registry mismatch: staged nova-engines.mjs is not the canonical Nova-Powers-CLI file.');
+  if (!/export\s+const\s+SisterEngines\s*=/.test(runtime)) throw Error('CLI engine registry missing SisterEngines export.');
+  const missing = required.filter(name => !new RegExp(`\\b${name}\\b`).test(runtime));
+  if (missing.length) throw Error(`CLI engine registry missing engines: ${missing.join(', ')}`);
+  return { path: runtimePath, digest: sha256(runtime), engines: required };
+}
 export async function selectRenderer(root) {
   const narrated = join(root,'build/web/index.html');
   try { const candidate = await verifyPackagedRenderer(narrated); if (candidate.data.includes('NOVA_LIVE_NARRATION_ENGINE_V1')) return candidate; } catch {}

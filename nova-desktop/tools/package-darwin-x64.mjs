@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { packager } from '@electron/packager';
 import { build } from 'esbuild';
-import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyPackagedRenderer } from './build-contract.mjs';
+import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyPackagedRenderer, verifyCliEngineRegistry } from './build-contract.mjs';
 
 function run(command,args,options={}){
  const result=spawnSync(command,args,{stdio:'inherit',...options});
@@ -36,6 +36,7 @@ try {
  // Neither an external ~/NovaCLI tree nor a pre-existing .app shell is used.
  await copySourceTree(join(stage,'Nova-Powers-CLI'),join(stage,'powers'));
  await copySourceTree(join(root,'powers'),join(stage,'powers'));
+ await verifyCliEngineRegistry({cliRoot:join(stage,'Nova-Powers-CLI'),runtimeRoot:join(stage,'powers')});
  const runtimeManifest=JSON.parse(await readFile(join(stage,'powers/package.json'),'utf8'));
  const runtimeLock=JSON.parse(await readFile(join(stage,'powers/package-lock.json'),'utf8'));
  const actual=runtimeManifest.dependencies??{}, locked=runtimeLock.packages?.['']?.dependencies??{};

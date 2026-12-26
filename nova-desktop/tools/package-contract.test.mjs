@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {verifyPinnedManifest,verifyRenderer,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
+import {verifyPinnedManifest,verifyRenderer,verifyCliEngineRegistry,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
 
 test('build dependencies pinned and lockfile exact',async()=>{
  verifyPinnedManifest(JSON.parse(await readFile('package.json','utf8')),JSON.parse(await readFile('package-lock.json','utf8')));
@@ -23,4 +23,9 @@ test('hashes are distinct and valid',()=>{
 test('private/generated paths excluded',()=>{
  for(const name of ['.env','/.git/config','powers/node_modules/a','projects/client/index.html','logs/a','config-credentials.json','foo.sqlite','foo.mjs.bak-before-change','secrets/api.json'])assert.equal(safeRelativePath(name),false,name);
  for(const name of ['src/main.mjs','powers/nova-powers.mjs','skills/coding.md','assets/NOVA.icns'])assert.equal(safeRelativePath(name),true,name);
+});
+test('canonical CLI engine registry is present and complete',async()=>{
+ const result=await verifyCliEngineRegistry({cliRoot:'Nova-Powers-CLI',runtimeRoot:'Nova-Powers-CLI'});
+ assert.deepEqual(result.engines,['learning','building','debugging','coding','cloning','reverse']);
+ assert.match(result.digest,/^[a-f0-9]{64}$/);
 });
