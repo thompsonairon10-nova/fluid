@@ -37,6 +37,7 @@ export class EmbeddedPowers {
     this.worker = null;
     this.buffer = '';
     this.restarting = false;
+    this.narrationHistory = { type: 'narration-history', enabled: true, items: [] };
     this.startWorker();
   }
 
@@ -95,6 +96,7 @@ export class EmbeddedPowers {
       let msg;
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg.op === 'event' && msg.event) {
+        if (msg.event.type === 'narration-history') this.narrationHistory = msg.event;
         if (msg.event.type === 'idle') this.active = null;
         this.emit(msg.event);
         continue;
@@ -111,6 +113,10 @@ export class EmbeddedPowers {
         else item.reject(new Error(msg.error || 'Worker request failed.'));
       }
     }
+  }
+
+  historyEvent() {
+    return this.narrationHistory;
   }
 
   request(op, payload = {}, timeoutMs = 0) {

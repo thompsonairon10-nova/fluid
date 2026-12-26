@@ -5,6 +5,8 @@ import {launchGui} from './nova-gui-app.mjs';
 import { randomUUID } from 'node:crypto';
 import { launchIntent, realAppPrompt } from '../Resources/launch.js';
 import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
+import { NarrationSession, narrationSettingIntent } from './narration.mjs';
+import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
 let loadError = '';
@@ -41,7 +43,15 @@ export class EmbeddedPowers {
     this.opening = opening;
     this.active = null;
     this.sid = null;
-    this.messages = null;
+    const saved = loadSession();
+    this.messages = Array.isArray(saved.messages) ? saved.messages : null;
+    this.selection = saved.selection || null;
+    this.narration = new NarrationSession({
+      emit,
+      enabled: saved.narration?.enabled !== false,
+      persist: snapshot => saveSession({ narration: snapshot }),
+    });
+    this.narration.restore(saved.narration || {});
   }
 
   async check() {
@@ -63,8 +73,16 @@ export class EmbeddedPowers {
       return;
     }
     if (this.active) return;
+    const narrationSetting = narrationSettingIntent(text);
+    if (narrationSetting !== null) {
+      this.narration.setEnabled(narrationSetting);
+      this.emit({ type: 'narration-setting', enabled: narrationSetting });
+      this.emit({ type: 'final', text: `Live narration ${narrationSetting ? 'enabled' : 'disabled'}.` });
+      return;
+    }
     const ac = new AbortController();
     this.active = ac;
+    this.narration.startTurn(text);
     this.emit({ type: 'state', message: 'Powers is working…' });
     const receipts = new Receipts();
     let completed = false;
@@ -98,6 +116,7 @@ export class EmbeddedPowers {
           if (typeof token === 'string' && token) this.emit({ type: 'delta', text: token.slice(0, 100000) });
         },
         onStep: async step => {
+          this.narration.onStep(step);
           const ev = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
           if (ev) this.emit(ev);
           if (step?.type === 'action' && ev) receipts.action(step.tool, step.input);
@@ -109,10 +128,15 @@ export class EmbeddedPowers {
       });
       if (ac.signal.aborted) throw Error('Stop requested.');
       completed = true;
+      this.narration.finishTurn({ answer: String(answer ?? '') });
       this.emit({ type: 'final', text: String(answer ?? '').slice(0, 100000) });
     } catch (error) {
       if (this.active === ac) {
         this.sid = null;
+        this.narration.finishTurn({
+          cancelled: ac.signal.aborted,
+          error: ac.signal.aborted ? 'Stop requested.' : String(error?.message || error),
+        });
         this.emit({
           type: 'failure',
           message: ac.signal.aborted ? 'Stop requested. Already dispatched actions may finish.' : safeText(error && error.message ? error.message : error, 300)

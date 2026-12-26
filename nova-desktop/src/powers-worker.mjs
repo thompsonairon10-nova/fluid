@@ -17,15 +17,18 @@ const send = (msg) => {
   try { process.stdout.write(JSON.stringify(msg) + '\n'); } catch { }
 };
 
+let client;
 globalThis.__novaDesktopStream = ({ channel, text }) => {
   if (!text) return;
+  client?.narration?.onStream({ channel, text });
   send({ op: 'event', event: { type: 'terminal-output', channel: channel === 'stderr' ? 'stderr' : 'stdout', text: String(text).slice(0, 20000) } });
 };
 
-const client = new EmbeddedPowers({
+client = new EmbeddedPowers({
   emit: event => send({ op: 'event', event }),
   opening: target => send({ op: 'opening', target }),
 });
+send({ op: 'event', event: { type: 'narration-history', enabled: client.narration.enabled, items: client.narration.items } });
 
 let chain = Promise.resolve();
 const enqueue = (fn) => {

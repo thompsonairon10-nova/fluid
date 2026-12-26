@@ -39,7 +39,7 @@ guardOutputPipe(process.stdout,()=>{});
 guardOutputPipe(process.stderr,()=>{});
 process.on('uncaughtException',error=>reportFatalMainError('Powers Liquid main-process error',error));
 process.on('unhandledRejection',reason=>reportFatalMainError('Powers Liquid main-process rejection',reason));
-const send=e=>{if(e?.text)e={...e,text:safeScreenText(e.text,100000)};if(e?.message)e={...e,message:safeScreenText(e.message,300)};if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('powers:event',e);};
+const send=e=>{if(e?.text)e={...e,text:safeScreenText(e.text,100000)};if(e?.message)e={...e,message:safeScreenText(e.message,300)};if(e?.log)e={...e,log:safeScreenText(e.log,24000)};if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('powers:event',e);};
 function stopBrowser(){browserAbort?.abort();browserAbort=null;send({type:'browser-close'});}
 function resetVisual(){
  visualGeneration++;stopBrowser();if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}
@@ -90,7 +90,7 @@ else{
    logLine(`renderer gone reason=${details?.reason||''} exit=${details?.exitCode??''}`);
    send({type:'failure',message:'The interface process stopped. Conversation in this window may need a reload; Fluid itself stayed open.'});
   });
-  win.webContents.on('did-finish-load',()=>logLine(`loaded ${win.webContents.getURL()}`));
+  win.webContents.on('did-finish-load',()=>{logLine(`loaded ${win.webContents.getURL()}`);send(client.historyEvent?.());});
   voice(win,entryURL,send);
   client=new PowersClient({emit:event=>{
    if(event.type==='connection')console.log('Powers runtime', event.embedded===true,event.connected===true);
