@@ -4,7 +4,8 @@ import { readIndexedDocument } from './nova-document-index.mjs';
 /**
  * Local tools and skills available to Sister without an external agent host.
  */
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync, chmodSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join, resolve, relative, basename } from 'node:path';
 import { exec, execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -294,10 +295,43 @@ export const RUN_COMMAND_STATUS = Object.freeze({
   RUNNING: 'RUNNING', SUCCESS: 'SUCCESS', FAILED: 'FAILED', TIMEOUT: 'TIMEOUT', CANCELLED: 'CANCELLED', UNKNOWN: 'UNKNOWN',
 });
 const RUN_COMMAND_MAX_BUFFER = 1024 * 1024 * 16;
-const inFlightCommands = new Map();   // cwd\0shell\0cmd -> { executionId, startedAt }
-const recentSuccess = new Map();      // cwd\0shell\0cmd -> { at, result } (an identical just-passed command is not retried)
+const inFlightCommands = new Map();   // execution fingerprint -> { executionId, startedAt }
+const recentSuccess = new Map();      // execution fingerprint -> { at, result }
+const executionRecords = new Map();   // executionId -> last known structured state
 const RECENT_SUCCESS_DEDUPE_MS = 3000;
-const runCommandKey = (cmd, cwd, shell) => `${cwd}\u0000${shell}\u0000${String(cmd || '')}`;
+const executionStateDir = () => join(process.env.USERPROFILE || process.env.HOME || '.', '.nova-cli', 'executions');
+const stableJson = (value) => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
+  return JSON.stringify(value);
+};
+const runCommandKey = (cmd, cwd, shell, opts = {}, env = {}) => {
+  const identity = opts.taskId ?? opts.jobId ?? opts.taskIdentity ?? opts.executionContext ?? '';
+  const input = opts.inputHash ?? opts.inputVersion ?? opts.input ?? '';
+  const envOverrides = {};
+  for (const key of Object.keys(opts.env || {}).sort()) envOverrides[key] = opts.env[key];
+  return createHash('sha256').update(stableJson({ cmd: String(cmd || ''), cwd, shell, identity, input, env: envOverrides })).digest('hex');
+};
+function persistExecutionRecord(record) {
+  try {
+    const dir = executionStateDir();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { chmodSync(dir, 0o700); } catch {}
+    const path = join(dir, `${record.executionId}.json`);
+    writeFileSync(path, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
+    try { chmodSync(path, 0o600); } catch {}
+    pruneOldestFiles(dir, { keep: 100, maxBytes: 5 * 1024 * 1024 });
+  } catch {}
+}
+function rememberExecution(record) {
+  executionRecords.set(record.executionId, record);
+  if (executionRecords.size > 100) executionRecords.delete(executionRecords.keys().next().value);
+  persistExecutionRecord(record);
+}
+function readExecutionRecord(executionId) {
+  if (executionRecords.has(executionId)) return executionRecords.get(executionId);
+  try { return JSON.parse(readFileSync(join(executionStateDir(), `${executionId}.json`), 'utf8')); } catch { return null; }
+}
 
 function stripAnsi(text = '') {
   return String(text || '').replace(/\u001b\[[0-9;]*m/g, '');
@@ -357,7 +391,7 @@ export function summarizeRunOutput({ status = 'UNKNOWN', exitCode = null, stdout
  *  chat output is bounded separately and always points at this file. */
 function writeRunLogArtifact(r) {
   const logDir = join(process.env.USERPROFILE || process.env.HOME || '.', '.nova-cli', 'debug-logs');
-  try { mkdirSync(logDir, { recursive: true }); } catch {}
+  try { mkdirSync(logDir, { recursive: true, mode: 0o700 }); chmodSync(logDir, 0o700); } catch {}
   const logPath = join(logDir, `run-${r.executionId}.log`);
   const body = [
     `$ ${r.cmd}`, `cwd: ${r.cwd || ''}`, `status: ${r.status}`, `exit: ${r.exitCode === null ? '' : r.exitCode}`,
@@ -365,7 +399,8 @@ function writeRunLogArtifact(r) {
     `durationMs: ${r.durationMs}`, `executionId: ${r.executionId}`, `summary: ${r.summary || ''}`, '',
     '--- STDOUT ---', r.stdout || '', '', '--- STDERR ---', r.stderr || '', '', '--- OUTPUT ---', r.output || '',
   ].join('\n');
-  writeFileSync(logPath, SisterTools._redact(body), 'utf8');
+  writeFileSync(logPath, SisterTools._redact(body), { encoding: 'utf8', mode: 0o600 });
+  try { chmodSync(logPath, 0o600); } catch {}
   try { pruneOldestFiles(logDir, { keep: 100, maxBytes: 50 * 1024 * 1024 }); } catch {}
   return logPath;
 }
@@ -563,7 +598,6 @@ export const SisterTools = {
     const timeout = Number(opts.timeout || 120000);
     const shell = opts.shell || defaultShell();
     const started = Date.now();
-    const executionId = `exec-${started.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const env = nodeEnv(process.env);
     // Never leak Node's test-runner context into commands (a nested `node --test`
     // would switch reporters / skip tests when Nova runs under node --test).
@@ -574,13 +608,20 @@ export const SisterTools = {
         if (value === null) delete env[key]; else env[key] = String(value);
       }
     }
-    const key = runCommandKey(command, cwdUsed, shell);
+    if (opts.executionId) {
+      const tracked = readExecutionRecord(String(opts.executionId));
+      return tracked || {
+        ok: false, status: RUN_COMMAND_STATUS.UNKNOWN, executionId: String(opts.executionId),
+        tracked: false, error: `Unknown executionId ${String(opts.executionId)}. No recoverable execution record exists.`,
+      };
+    }
+    const key = runCommandKey(command, cwdUsed, shell, opts, env);
     // Never launch a duplicate while the identical command is still RUNNING.
     const live = inFlightCommands.get(key);
     if (live) {
       return {
         ok: false, status: RUN_COMMAND_STATUS.RUNNING, running: true, duplicate: true,
-        executionId: live.executionId, existingExecutionId: live.executionId,
+        executionId: live.executionId, existingExecutionId: live.executionId, tracked: true,
         cmd: command, cwd: cwdUsed, shell, exitCode: null, signal: null,
         timedOut: false, cancelled: false, durationMs: 0, startedAt: new Date(live.startedAt).toISOString(),
         stdout: '', stderr: '', output: '',
@@ -590,11 +631,15 @@ export const SisterTools = {
     // A just-successful identical command is not retried (opts.force / opts.rerun bypass).
     const just = recentSuccess.get(key);
     if (!opts.force && !opts.rerun && just && Date.now() - just.at < RECENT_SUCCESS_DEDUPE_MS) {
-      return { ...just.result, reused: true, reuseOf: just.result.executionId, note: `The identical command already SUCCEEDED (executionId ${just.result.executionId}) — not re-executed.` };
+      return { ...just.result, reused: true, reuseOf: just.result.executionId, tracked: true, note: `The identical command already SUCCEEDED (executionId ${just.result.executionId}) — not re-executed.` };
     }
+    const executionId = `exec-${started.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const startedAt = new Date(started).toISOString();
+    rememberExecution({ executionId, status: RUN_COMMAND_STATUS.RUNNING, running: true, cmd: command, cwd: cwdUsed, shell, startedAt, tracked: true });
     return new Promise((resolve) => {
       let settled = false;
-      const finish = (err, stdout = '', stderr = '') => {
+      let outputLimitHitFlag = false;
+      const finish = (err, stdout = '', stderr = '', forcedTimeout = false) => {
         if (settled) return;
         settled = true;
         if (inFlightCommands.get(key)?.executionId === executionId) inFlightCommands.delete(key);
@@ -603,9 +648,9 @@ export const SisterTools = {
         const durationMs = Date.now() - started;
         // Cancellation: the caller's AbortSignal (AbortError). Precedence over timeout.
         const aborted = !!(err && (err.name === 'AbortError' || err.code === 'ABORT_ERR' || opts.signal?.aborted === true));
-        // Timeout: ONLY Node's own exec timer sets err.killed = true when it kills the child.
-        // (A command whose text contains "timeout" and exits 127 is FAILED, never TIMEOUT.)
-        const timedOut = !aborted && !!(err && err.killed === true);
+        // Timeout is owned by Nova's deadline timer, not by err.killed. This
+        // remains correct when a shell reports a different error shape.
+        const timedOut = !aborted && forcedTimeout;
         const exitCode = !err ? 0 : (typeof err.code === 'number' ? err.code : null);
         const signal = err && err.signal ? String(err.signal) : null;
         let status;
@@ -614,7 +659,7 @@ export const SisterTools = {
         else if (!err && exitCode === 0) status = RUN_COMMAND_STATUS.SUCCESS;
         else if (err) status = RUN_COMMAND_STATUS.FAILED;
         else status = RUN_COMMAND_STATUS.UNKNOWN;
-        const outputLimitHit = !!(err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+        const outputLimitHit = outputLimitHitFlag || !!(err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
         let error;
         if (outputLimitHit) error = `Command failed: output exceeded the ${RUN_COMMAND_MAX_BUFFER} byte limit and the process was killed (first ${outText.length} bytes preserved in the run log).`;
         else if (status === RUN_COMMAND_STATUS.CANCELLED) error = 'Command cancelled.';
@@ -643,6 +688,7 @@ export const SisterTools = {
         }
         // Preserve the COMPLETE log on disk (stdout/stderr unmutilated).
         try { result.logPath = writeRunLogArtifact(result); } catch {}
+        rememberExecution({ ...result, running: false, stdout: undefined, stderr: undefined, output: undefined });
         resolve(result);
       };
       inFlightCommands.set(key, { executionId, startedAt: started, cmd: command, cwd: cwdUsed });
@@ -651,19 +697,33 @@ export const SisterTools = {
         let stdout = '';
         let stderr = '';
         let timedOut = false;
+        let cleanupTimer;
         const cap = RUN_COMMAND_MAX_BUFFER;
         const killChild = () => {
+          const pid = child.pid;
           try {
-            if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGTERM');
+            if (process.platform !== 'win32' && pid) process.kill(-pid, 'SIGTERM');
             else child.kill('SIGTERM');
           } catch {
             try { child.kill('SIGTERM'); } catch { }
           }
+          cleanupTimer = setTimeout(() => {
+            try {
+              if (child.exitCode !== null || child.signalCode) return;
+              if (process.platform !== 'win32' && pid) process.kill(-pid, 'SIGKILL');
+              else child.kill('SIGKILL');
+            } catch {}
+          }, 750);
         };
         const push = (channel, chunk) => {
           const text = String(chunk || '');
+          const previousLength = channel === 'stdout' ? stdout.length : stderr.length;
           if (channel === 'stdout') stdout = (stdout + text).slice(-cap);
           else stderr = (stderr + text).slice(-cap);
+          if (!outputLimitHitFlag && previousLength + text.length > cap) {
+            outputLimitHitFlag = true;
+            killChild();
+          }
           try { globalThis.__novaDesktopStream?.({ channel, text, executionId, cmd: command }); } catch { }
         };
         child.stdout?.on('data', chunk => push('stdout', chunk));
@@ -679,35 +739,36 @@ export const SisterTools = {
         }
         child.once('error', err => {
           clearTimeout(timer);
-          finish(err, stdout, stderr);
+          clearTimeout(cleanupTimer);
+          finish(err, stdout, stderr, timedOut);
         });
         child.once('close', (code, signal) => {
           clearTimeout(timer);
+          clearTimeout(cleanupTimer);
           try { opts.signal?.removeEventListener('abort', onAbort); } catch { }
           if (opts.signal?.aborted) {
             const err = new Error('Command cancelled.');
             err.name = 'AbortError';
             err.code = 'ABORT_ERR';
-            finish(err, stdout, stderr);
+            finish(err, stdout, stderr, false);
             return;
           }
           if (timedOut) {
             const err = new Error(`Command timed out after ${timeout} ms`);
-            err.killed = true;
             err.signal = signal || 'SIGTERM';
-            finish(err, stdout, stderr);
+            finish(err, stdout, stderr, true);
             return;
           }
-          if (code === 0) finish(null, stdout, stderr);
+          if (code === 0) finish(null, stdout, stderr, false);
           else {
             const err = new Error(`Command failed with exit code ${code}`);
             err.code = code;
             err.signal = signal;
-            finish(err, stdout, stderr);
+            finish(err, stdout, stderr, false);
           }
         });
       } catch (err) {
-        finish(err);
+        finish(err, '', '', timedOut);
       }
     });
   },

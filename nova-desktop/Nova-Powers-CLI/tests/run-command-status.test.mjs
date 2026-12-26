@@ -5,7 +5,7 @@
 // Isolated in a temp HOME; no network, no services.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,6 +134,43 @@ test('a successful command is not retried; force:true re-runs deliberately', asy
   assert.equal(forced.status, 'SUCCESS');
   assert.equal(forced.reused, undefined);
   assert.notEqual(forced.executionId, first.executionId);
+});
+
+test('success reuse is isolated by task identity and environment inputs', async () => {
+  const cmd = `node -e "console.log(process.env.NOVA_TEST_INPUT || 'unset')"`;
+  const first = await SisterTools.run_command(cmd, { taskId: 'task-a', env: { NOVA_TEST_INPUT: 'one' }, timeout: 5000 });
+  const same = await SisterTools.run_command(cmd, { taskId: 'task-a', env: { NOVA_TEST_INPUT: 'one' }, timeout: 5000 });
+  const otherTask = await SisterTools.run_command(cmd, { taskId: 'task-b', env: { NOVA_TEST_INPUT: 'one' }, timeout: 5000 });
+  const otherEnv = await SisterTools.run_command(cmd, { taskId: 'task-a', env: { NOVA_TEST_INPUT: 'two' }, timeout: 5000 });
+  assert.equal(first.status, 'SUCCESS');
+  assert.equal(same.reused, true);
+  assert.equal(otherTask.reused, undefined);
+  assert.equal(otherEnv.reused, undefined);
+  assert.match(otherEnv.stdout, /two/);
+  assert.notEqual(otherTask.executionId, first.executionId);
+  assert.notEqual(otherEnv.executionId, first.executionId);
+});
+
+test('executionId tracks a RUNNING command and its terminal result', async () => {
+  const cmd = `node -e "setTimeout(() => console.log('tracked-done'), 700)"`;
+  const pending = SisterTools.run_command(cmd, { taskId: 'tracked-task', timeout: 5000 });
+  await new Promise(r => setTimeout(r, 120));
+  const duplicate = await SisterTools.run_command(cmd, { taskId: 'tracked-task', timeout: 5000 });
+  assert.equal(duplicate.status, 'RUNNING');
+  const running = await SisterTools.run_command('', { executionId: duplicate.executionId });
+  assert.equal(running.status, 'RUNNING');
+  const terminal = await pending;
+  const recovered = await SisterTools.run_command('', { executionId: terminal.executionId });
+  assert.equal(recovered.status, 'SUCCESS');
+  assert.equal(recovered.executionId, terminal.executionId);
+});
+
+test('run logs and execution records are private files', async () => {
+  const r = await SisterTools.run_command("printf 'Bearer secret-value\\n'", { taskId: 'permissions', timeout: 5000 });
+  assert.equal((statSync(r.logPath).mode & 0o777), 0o600);
+  const executionPath = join(HOME, '.nova-cli', 'executions', `${r.executionId}.json`);
+  assert.equal((statSync(executionPath).mode & 0o777), 0o600);
+  assert.doesNotMatch(readFileSync(r.logPath, 'utf8'), /secret-value/);
 });
 
 test('timeout: TIMEOUT with null exit code, SIGTERM and a real "timed out" error (not "Command failed")', async () => {
