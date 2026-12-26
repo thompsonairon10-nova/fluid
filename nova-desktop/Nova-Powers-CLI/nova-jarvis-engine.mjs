@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { UPSTREAM } from './nova-jarvis-commands.mjs';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 const HOME = homedir();
 const STORE = join(HOME, '.nova-cli');
@@ -240,12 +241,12 @@ async function spawnEngineOnce() {
   }
   let logFd = 'ignore';
   try { logFd = openSync(LOG_FILE, 'a', 0o600); } catch {}
-  const child = spawn(process.execPath, [
+  const child = spawn(nodeExecutable(), [
     viteBin, '--host', HOST, '--port', String(PORT), '--strictPort', '--base', BASE,
   ], {
     cwd: ENGINE_DIR,
     env: {
-      ...process.env,
+      ...nodeEnv(),
       NODE_OPTIONS: '--max-old-space-size=2048',
       BROWSER: 'none',
       NOVA_JARVIS_ENGINE: '1',

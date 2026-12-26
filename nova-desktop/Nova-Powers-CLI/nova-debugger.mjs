@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 import { createServer, connect as tcpConnect } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { resolve, isAbsolute } from 'node:path';
@@ -59,7 +60,7 @@ export const NovaDebugger = {
   async startNode({script='',args=[],cwd=process.cwd()}={}) {
     if(!script)return {ok:false,error:'Provide the JavaScript file to debug.'};
     const target=isAbsolute(script)?script:resolve(cwd,script);const port=await freePort();const id=`node-${Date.now().toString(36)}`;
-    let child;try{child=spawn(process.execPath,[`--inspect-brk=127.0.0.1:${port}`,target,...args.map(String)],{cwd:resolve(cwd),shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']})}catch(e){return {ok:false,error:safe(e.message||String(e))}}
+    let child;try{child=spawn(nodeExecutable(),[`--inspect-brk=127.0.0.1:${port}`,target,...args.map(String)],{cwd:resolve(cwd),shell:false,windowsHide:true,stdio:['ignore','pipe','pipe'],env:nodeEnv()})}catch(e){return {ok:false,error:safe(e.message||String(e))}}
     const record={id,language:'node',child,port,cwd:resolve(cwd),script:target,state:'starting',startedAt:new Date().toISOString(),lastException:null,protocol:null};sessions.set(id,record);
     child.stderr?.on('data',chunk=>{const text=String(chunk);const url=text.match(/ws:\/\/127\.0\.0\.1:\d+\/[^\s]+/)?.[0];if(url)record.webSocketUrl=url;else if(/error|exception/i.test(text))record.lastException=safe(text).slice(-1200)});
     child.once('exit',()=>{record.state='exited';record.endedAt=new Date().toISOString()});

@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { parseDuckDuckGoResults } from './nova-search-results.mjs';
 import { loadedIdentity, assessFreshness, describeRuntimeFreshness } from './nova-runtime-version.mjs';
 import { skillShelf } from './cli/nova-skill-shelf.mjs';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 // Root PATH repair: when Sister is launched by the Electron app, a
 // login item, or any non-login shell, the process inherits a truncated
@@ -518,7 +519,7 @@ export const SisterTools = {
     if (!existsSync(script)) return { ok: false, error: 'nova-shoulder.mjs not found at ' + script };
     const runScript = (args, timeout = 45000) => new Promise((resolve) => {
       try {
-        execFile(process.execPath, [script, ...args], { timeout, windowsHide: true, maxBuffer: 1024 * 1024 * 8 }, (err, stdout, stderr) => {
+        execFile(nodeExecutable(), [script, ...args], { timeout, windowsHide: true, maxBuffer: 1024 * 1024 * 8, env: nodeEnv() }, (err, stdout, stderr) => {
           const out = this._redact(String(stdout || ''));
           resolve({ ok: !err, action: args[0] || act, output: out, latest: out.slice(0, 16000), error: err ? this._redact(String(stderr || err.message || '')) : undefined, exitCode: err ? 1 : 0 });
         });
@@ -527,7 +528,7 @@ export const SisterTools = {
     if (act === 'start' || act === 'watch') {
       return await new Promise((resolve) => {
         try {
-          const child = spawn(process.execPath, [script, 'watch'], { detached: true, stdio: 'ignore', windowsHide: true });
+          const child = spawn(nodeExecutable(), [script, 'watch'], { detached: true, stdio: 'ignore', windowsHide: true, env: nodeEnv() });
           child.unref();
           resolve({ ok: true, started: true, pid: child.pid, action: act, note: 'Shoulder watch loop started detached. Read it with shoulder_watch latest/status; it writes ~/.nova-cli/shoulder/latest.md + events.jsonl. Help for the other app goes in nova-notes.md (`note` action) — picked up on its next turn, no mid-turn injection.' });
         } catch (e) { resolve({ ok: false, error: e?.message || String(e) }); }
@@ -557,13 +558,13 @@ export const SisterTools = {
   // 1. run_command — structured state from the real process outcome only.
   async run_command(cmd, opts = {}) {
     const command = String(cmd || '');
-    const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : undefined;
+    const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : (process.env.NOVA_FLUID_WORKSPACE || undefined);
     const cwdUsed = cwd || process.cwd();
     const timeout = Number(opts.timeout || 120000);
     const shell = opts.shell || defaultShell();
     const started = Date.now();
     const executionId = `exec-${started.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const env = { ...process.env };
+    const env = nodeEnv(process.env);
     // Never leak Node's test-runner context into commands (a nested `node --test`
     // would switch reporters / skip tests when Nova runs under node --test).
     delete env.NODE_TEST_CONTEXT;
@@ -646,7 +647,65 @@ export const SisterTools = {
       };
       inFlightCommands.set(key, { executionId, startedAt: started, cmd: command, cwd: cwdUsed });
       try {
-        exec(command, { shell, cwd, env, timeout, signal: opts.signal, maxBuffer: RUN_COMMAND_MAX_BUFFER, windowsHide: true }, finish);
+        const child = spawn(command, [], { shell, cwd: cwdUsed, env, windowsHide: true, detached: process.platform !== 'win32' });
+        let stdout = '';
+        let stderr = '';
+        let timedOut = false;
+        const cap = RUN_COMMAND_MAX_BUFFER;
+        const killChild = () => {
+          try {
+            if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGTERM');
+            else child.kill('SIGTERM');
+          } catch {
+            try { child.kill('SIGTERM'); } catch { }
+          }
+        };
+        const push = (channel, chunk) => {
+          const text = String(chunk || '');
+          if (channel === 'stdout') stdout = (stdout + text).slice(-cap);
+          else stderr = (stderr + text).slice(-cap);
+          try { globalThis.__novaDesktopStream?.({ channel, text, executionId, cmd: command }); } catch { }
+        };
+        child.stdout?.on('data', chunk => push('stdout', chunk));
+        child.stderr?.on('data', chunk => push('stderr', chunk));
+        const timer = setTimeout(() => {
+          timedOut = true;
+          killChild();
+        }, timeout);
+        const onAbort = () => { killChild(); };
+        if (opts.signal) {
+          if (opts.signal.aborted) onAbort();
+          else opts.signal.addEventListener('abort', onAbort, { once: true });
+        }
+        child.once('error', err => {
+          clearTimeout(timer);
+          finish(err, stdout, stderr);
+        });
+        child.once('close', (code, signal) => {
+          clearTimeout(timer);
+          try { opts.signal?.removeEventListener('abort', onAbort); } catch { }
+          if (opts.signal?.aborted) {
+            const err = new Error('Command cancelled.');
+            err.name = 'AbortError';
+            err.code = 'ABORT_ERR';
+            finish(err, stdout, stderr);
+            return;
+          }
+          if (timedOut) {
+            const err = new Error(`Command timed out after ${timeout} ms`);
+            err.killed = true;
+            err.signal = signal || 'SIGTERM';
+            finish(err, stdout, stderr);
+            return;
+          }
+          if (code === 0) finish(null, stdout, stderr);
+          else {
+            const err = new Error(`Command failed with exit code ${code}`);
+            err.code = code;
+            err.signal = signal;
+            finish(err, stdout, stderr);
+          }
+        });
       } catch (err) {
         finish(err);
       }

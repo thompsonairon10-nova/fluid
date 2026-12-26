@@ -1,0 +1,157 @@
+import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
+import {commandRoute,shapeCommand} from '../Resources/shapes.js';
+import {launchGui} from './nova-gui-app.mjs';
+// Powers runtime used by the isolated desktop worker process.
+import { randomUUID } from 'node:crypto';
+import { launchIntent, realAppPrompt } from '../Resources/launch.js';
+import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
+
+let runSisterRequest = null;
+let loadError = '';
+
+async function loadPowers() {
+  if (runSisterRequest) return runSisterRequest;
+  try {
+    const mod = await import('../powers/nova-powers.mjs');
+    if (typeof mod.runSisterRequest !== 'function') throw Error('Powers source did not export runSisterRequest.');
+    runSisterRequest = mod.runSisterRequest;
+    bindDesktopRuntime(()=>typeof runSisterRequest==='function');
+    try {
+      const tools = await import('../powers/nova-tools.mjs');
+      if (tools.SisterTools && !tools.SisterTools.__fluidStreamWrapped) {
+        const original = tools.SisterTools.run_command.bind(tools.SisterTools);
+        tools.SisterTools.run_command = async (cmd, opts = {}) => {
+          const result = await original(cmd, opts);
+          return result;
+        };
+        tools.SisterTools.__fluidStreamWrapped = true;
+      }
+    } catch { /* streaming is best-effort */ }
+    loadError = '';
+    return runSisterRequest;
+  } catch (error) {
+    loadError = String(error && error.message ? error.message : error);
+    throw error;
+  }
+}
+
+export class EmbeddedPowers {
+  constructor({ emit = () => {}, opening = () => {} } = {}) {
+    this.emit = emit;
+    this.opening = opening;
+    this.active = null;
+    this.sid = null;
+    this.messages = null;
+  }
+
+  async check() {
+    try {
+      await loadPowers();
+      this.emit({ type: 'connection', connected: true, embedded: true });
+      return { ok: true, busy: !!this.active, queued: 0, running: this.active ? 1 : 0, embedded: true, source: 'powers' };
+    } catch {
+      this.emit({ type: 'connection', connected: false, embedded: true, message: loadError });
+      return null;
+    }
+  }
+
+  async send(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 4000) {
+      this.emit({ type: 'failure', message: 'Enter a message of up to 4,000 characters.' });
+      this.emit({ type: 'idle' });
+      return;
+    }
+    if (this.active) return;
+    const ac = new AbortController();
+    this.active = ac;
+    this.emit({ type: 'state', message: 'Powers is working…' });
+    const receipts = new Receipts();
+    let completed = false;
+    try {
+   const route=commandRoute(text);
+   if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
+   const target=launchIntent(text);
+   if(target){
+    const name=target.name==='web browser'?'browser':target.name;
+    this.emit({type:'work-start',tool:'launch_app',detail:name});
+    const result=await launchGui({tool:'launch_app',app:name},ac.signal);
+    this.emit({type:'work-result',tool:'launch_app',ok:result.ok});
+    if(!result.ok||!result.bundle)throw Error(result.error||'No application receipt.');
+    await this.opening({kind:'bundle',target:result.bundle},ac.signal);
+    return;
+   }
+      const run = await loadPowers();
+      this.emit({ type: 'connection', connected: true, embedded: true });
+      if (!this.sid) this.sid = randomUUID();
+   const intent=launchIntent(text);const prompt=intent?realAppPrompt(intent,text):settingsIntent(text)?realAppPrompt({kind:'settings'},text):text;
+   const action=route==='build'||/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+(?!sure\b|sense\b|me (?:laugh|smile)\b)/i.test(text);
+   const requestText=action?'User request: '+text+'\nUse your permitted Powers tools to produce the requested artifact in the appropriate technology. Use HTML for a requested web page, not as a substitute for a native app. Work only inside the assigned project workspace, never inside the Fluid application bundle. Stream real command output. Verify the result and report its location. Respect all permissions and safety checks. Ask for essential missing details. Report only verified results or a specific blocker.':prompt;
+
+      const pin=this.selection;
+      const answer = await run(requestText, {
+        ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
+        messages: this.messages || undefined,
+        signal: ac.signal,
+        onConversation: conversation => { this.messages = conversation; },
+        onToken: token => {
+          if (typeof token === 'string' && token) this.emit({ type: 'delta', text: token.slice(0, 100000) });
+        },
+        onStep: async step => {
+          const ev = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
+          if (ev) this.emit(ev);
+          if (step?.type === 'action' && ev) receipts.action(step.tool, step.input);
+          if (step?.type === 'result' && ev) {
+            const target = receipts.result(step.tool, step);
+            if (target) this.opening(target, ac.signal);
+          }
+        },
+      });
+      if (ac.signal.aborted) throw Error('Stop requested.');
+      completed = true;
+      this.emit({ type: 'final', text: String(answer ?? '').slice(0, 100000) });
+    } catch (error) {
+      if (this.active === ac) {
+        this.sid = null;
+        this.emit({
+          type: 'failure',
+          message: ac.signal.aborted ? 'Stop requested. Already dispatched actions may finish.' : safeText(error && error.message ? error.message : error, 300)
+        });
+      }
+    } finally {
+      receipts.clear();
+      if (this.active === ac) {
+        this.active = null;
+        this.emit({ type: 'idle' });
+      }
+      if (!completed && !ac.signal.aborted) this.messages = this.messages;
+    }
+  }
+
+  cancel() {
+    this.active?.abort();
+    this.sid = null;
+  }
+
+  async catalog(choice){
+    if(choice===undefined){
+      const mod=await import('../powers/nova-powers.mjs');
+      if(!this.pending)this.pending=mod.desktopCatalog().finally(()=>this.pending=null);
+      this.options=await this.pending;
+      return {...this.options,active:this.selection||null}
+    }
+    const {provider,model}=choice||{},o=this.options;
+    if(this.active||!o||!Object.hasOwn(o.groups,provider)||o.missing.includes(provider)||!o.groups[provider].includes(model))throw Error('Unavailable');
+    this.selection=Object.freeze({provider,model});
+    return this.selection
+  }
+  async browserFrame(signal){
+   const {SisterBrowser}=await import('../powers/nova-browser.mjs');
+   if(signal.aborted||!(await SisterBrowser.status()).open)return null;
+   const shot=await SisterBrowser.screenshot('nova-powers-ui-browser.png',{fullPage:false});
+   if(!shot.ok||signal.aborted)return null;
+   const data=await (await import('node:fs/promises')).readFile(shot.path);
+   if(data.length>5242880||data.readUInt32BE(0)!==0x89504e47)return null;
+   return {type:'browser-frame',data:'data:image/png;base64,'+data.toString('base64')}
+  }
+}

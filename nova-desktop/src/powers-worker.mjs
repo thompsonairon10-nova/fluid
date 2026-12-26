@@ -1,0 +1,101 @@
+// Isolated Powers worker. Runs under real Node (or Electron-as-Node) so
+// builds, syntax checks, and child processes cannot relaunch the GUI.
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { EmbeddedPowers } from './embedded-powers-runtime.mjs';
+
+const workspace = process.env.NOVA_FLUID_WORKSPACE || join(homedir(), 'NovaProjects');
+try { mkdirSync(workspace, { recursive: true }); } catch { }
+try { process.chdir(workspace); } catch { }
+process.env.NOVA_FLUID_WORKSPACE = workspace;
+process.env.NOVA_PROJECTS = process.env.NOVA_PROJECTS || workspace;
+process.env.NOVA_PROJECTS_DIR = process.env.NOVA_PROJECTS_DIR || join(homedir(), '.nova-cli', 'projects');
+
+const send = (msg) => {
+  try { process.stdout.write(JSON.stringify(msg) + '\n'); } catch { }
+};
+
+globalThis.__novaDesktopStream = ({ channel, text }) => {
+  if (!text) return;
+  send({ op: 'event', event: { type: 'terminal-output', channel: channel === 'stderr' ? 'stderr' : 'stdout', text: String(text).slice(0, 20000) } });
+};
+
+const client = new EmbeddedPowers({
+  emit: event => send({ op: 'event', event }),
+  opening: target => send({ op: 'opening', target }),
+});
+
+let chain = Promise.resolve();
+const enqueue = (fn) => {
+  chain = chain.then(fn, fn);
+  return chain;
+};
+
+async function handle(msg) {
+  const id = msg?.id;
+  try {
+    if (msg.op === 'check') {
+      const result = await client.check();
+      send({ id, ok: true, result });
+      return;
+    }
+    if (msg.op === 'send') {
+      if (Array.isArray(msg.messages)) client.messages = msg.messages;
+      if (msg.selection) client.selection = msg.selection;
+      await client.send(msg.text);
+      send({ id, ok: true, result: { messages: client.messages, selection: client.selection || null } });
+      return;
+    }
+    if (msg.op === 'cancel') {
+      client.cancel();
+      send({ id, ok: true, result: true });
+      return;
+    }
+    if (msg.op === 'catalog') {
+      const result = await client.catalog(msg.choice);
+      send({ id, ok: true, result });
+      return;
+    }
+    if (msg.op === 'select') {
+      const result = await client.catalog(msg.choice);
+      send({ id, ok: true, result });
+      return;
+    }
+    if (msg.op === 'browserFrame') {
+      const ac = new AbortController();
+      const result = await client.browserFrame(ac.signal);
+      send({ id, ok: true, result });
+      return;
+    }
+    if (msg.op === 'ping') {
+      send({ id, ok: true, result: { pid: process.pid, workspace, execPath: process.execPath, electron: Boolean(process.versions?.electron) } });
+      return;
+    }
+    send({ id, ok: false, error: 'Unknown worker operation.' });
+  } catch (error) {
+    send({ id, ok: false, error: String(error?.message || error) });
+  }
+}
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', line => {
+  const text = String(line || '').trim();
+  if (!text) return;
+  let msg;
+  try { msg = JSON.parse(text); } catch { send({ ok: false, error: 'Invalid worker message.' }); return; }
+  if (msg.op === 'cancel' || msg.op === 'ping') void handle(msg);
+  else enqueue(() => handle(msg));
+});
+
+process.on('uncaughtException', error => {
+  send({ op: 'event', event: { type: 'failure', message: String(error?.message || error).slice(0, 300) } });
+  send({ op: 'event', event: { type: 'idle' } });
+});
+process.on('unhandledRejection', reason => {
+  send({ op: 'event', event: { type: 'failure', message: String(reason?.message || reason).slice(0, 300) } });
+  send({ op: 'event', event: { type: 'idle' } });
+});
+
+send({ op: 'ready', pid: process.pid, workspace });

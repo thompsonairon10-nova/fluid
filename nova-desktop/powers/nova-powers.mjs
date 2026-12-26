@@ -1196,7 +1196,7 @@ async function interactiveModelPick(items, rl, selectedId = '') {
       let done = false;
       const finish = () => { if (!done) { done = true; res(); } };
       try {
-        const ch = spawn(process.execPath, [process.argv[1], '--nova-model-picker', itemsFile, resultFile], { stdio: 'inherit' });
+        const ch = spawn(process.env.NOVA_NODE_BIN || process.execPath, [process.argv[1], '--nova-model-picker', itemsFile, resultFile], { stdio: 'inherit', env: { ...process.env, ...(process.versions?.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } });
         ch.once('error', finish);
         ch.once('exit', (code) => { dbg('parent: terminal picker exited code=' + (code ?? 0)); finish(); });
       } catch { finish(); }
@@ -1388,7 +1388,7 @@ async function pickSlashClick(items, { title, selectedId = '', rl = null } = {})
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(); } };
       try {
-        const child = spawn(process.execPath, [process.argv[1], '--nova-slash-click', itemsFile, resultFile], { stdio: 'inherit' });
+        const child = spawn(process.env.NOVA_NODE_BIN || process.execPath, [process.argv[1], '--nova-slash-click', itemsFile, resultFile], { stdio: 'inherit', env: { ...process.env, ...(process.versions?.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } });
         child.once('error', finish);
         child.once('exit', finish);
       } catch { finish(); }

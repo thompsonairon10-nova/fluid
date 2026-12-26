@@ -8,6 +8,7 @@ import { join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const TX_DIR = join(STORE, 'transactions');
@@ -112,7 +113,7 @@ function syntaxCheck(file) {
   const ext = file.split('.').pop().toLowerCase();
   try {
     if (['mjs', 'js', 'cjs'].includes(ext)) {
-      const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8', timeout: 30000 });
+      const r = spawnSync(nodeExecutable(), ['--check', file], { encoding: 'utf8', timeout: 30000, env: nodeEnv() });
       return { file, ok: r.status === 0, error: r.status === 0 ? '' : String(r.stderr || r.stdout || 'syntax check failed').slice(0, 400) };
     }
     if (ext === 'py') {

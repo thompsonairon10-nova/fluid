@@ -17,6 +17,7 @@ import { exec, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assessFreshnessCached, describeRuntimeFreshness } from './nova-runtime-version.mjs';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 const STORE     = join(homedir(), '.nova-cli');
 const HERE      = dirname(fileURLToPath(import.meta.url));
@@ -290,7 +291,7 @@ export async function evolveTool(toolName, codeContent, description = '') {
 
   // 2. PRE-APPLY VERIFIER GATE: syntax check before accepting (direct
   // spawn of this Node — no shell quoting, works on every platform).
-  const syntax = spawnSync(process.execPath, ['--check', toolFile], { encoding: 'utf8', timeout: 30000 });
+  const syntax = spawnSync(nodeExecutable(), ['--check', toolFile], { encoding: 'utf8', timeout: 30000, env: nodeEnv() });
   if (syntax.error || syntax.status !== 0) {
     const out = String(syntax.stderr || syntax.stdout || syntax.error?.message || 'syntax check failed').trim();
     console.log(`${RD}✗ Verifier Gate REJECTED: Syntax error in ${name}${R}`);

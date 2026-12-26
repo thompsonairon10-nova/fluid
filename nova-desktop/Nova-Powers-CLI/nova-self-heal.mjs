@@ -6,6 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const STORE = path.join(os.homedir(), '.nova-cli', 'self-heal');
@@ -33,7 +34,7 @@ const safeFile = name => {
 };
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function syntax(file) {
-  const r = spawnSync(process.execPath, ['--check', file], { encoding:'utf8', timeout:30000, windowsHide:true });
+  const r = spawnSync(nodeExecutable(), ['--check', file], { encoding:'utf8', timeout:30000, windowsHide:true, env: nodeEnv() });
   if (r.error || r.status === null) {
     const cause = r.error?.message || (r.signal ? `checker terminated by ${r.signal}` : 'checker did not return an exit status');
     return { ok:false, unavailable:true, file:path.basename(file), error:`Syntax checker unavailable: ${cause}` };

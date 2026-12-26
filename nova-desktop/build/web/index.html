@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hYXyjTYrHKuXjgFD5x3bK0gXTDNs4QAvujrIfM6g29k='; style-src 'sha256-8CkUMyjVf0dl7fVW3SWHH2YlO676OmgVzM5b407pLBY='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wKCyD1PA/ygE2XD5EzkWIIx2+caTltNt/bkJ1Op8tJE='; style-src 'sha256-8CkUMyjVf0dl7fVW3SWHH2YlO676OmgVzM5b407pLBY='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -1994,8 +1994,13 @@ form.addEventListener('submit',event=>{
   return;
  }
  if(native){
-  launchActive=false;manualDisplay=false;holdMouth=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
-  temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text});
+  const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+  launchActive=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
+  // Build/create requests must preserve the current particle body while Powers works.
+  // Only ordinary chat needs the connection placeholder/reset transition.
+  if(taskRequest)showStatus('Connecting to Powers while keeping the current form.');
+  else{manualDisplay=false;holdMouth=false;temporary('Connecting to Powers…');}
+  buttonState();nativePost('chat',{text:value.text});
  }else{
   manualDisplay=false;holdMouth=false;reset();input.value='';input.style.height='';feedback.textContent='Powers is not connected.';showStatus('Powers is offline. No live reply received. Connect the existing Powers CLI service on your Mac.');buttonState();
  }
@@ -2114,8 +2119,9 @@ const skillTools=new Set(['list_skills','load_skill','absorb_skill','harvest_ses
 function readableName(value){return speechText(String(value??'').replace(/[_-]+/g,' '))||'tool'}
 function narrateWorkStart(tool,detail=''){
  const name=readableName(tool),what=speechText(detail);
- if(skillTools.has(String(tool)))speakReply(String(tool)==='load_skill'&&what?`I’m loading the ${what} skill.`:`I’m using the ${name} skill${what?`, ${what}`:''}.`);
- else speakReply(`I’m using ${name}${what?`, ${what}`:''}.`);
+ const skill=skillTools.has(String(tool))?name:'the '+name+' capability';
+ const action=what?` to ${what}`:'';
+ speakReply(`I’ll ${skillTools.has(String(tool))?'load and use':'use'} ${skill}${action}. I’ll explain each step as I go, then verify the result.`);
 }
 function narrateWorkResult(tool,ok,status=''){
  const name=readableName(tool),result=speechText(status);

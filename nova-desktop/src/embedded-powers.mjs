@@ -1,29 +1,26 @@
-import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
-import {commandRoute,shapeCommand} from '../Resources/shapes.js';
-import {launchGui} from './nova-gui-app.mjs';
-// In-process Powers runtime for the Electron desktop app.
-// Latest Powers source lives in ../powers. This host does not call a
-// separate Powers server.
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { launchIntent, realAppPrompt } from '../Resources/launch.js';
-import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveNodeBinary, workerEnv } from './node-bin.mjs';
 
-let runSisterRequest = null;
-let loadError = '';
+const base = dirname(fileURLToPath(import.meta.url));
+const workerPath = join(base, 'powers-worker.mjs');
 
-async function loadPowers() {
-  if (runSisterRequest) return runSisterRequest;
-  try {
-    const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function') throw Error('Powers source did not export runSisterRequest.');
-    runSisterRequest = mod.runSisterRequest;
-    bindDesktopRuntime(()=>typeof runSisterRequest==='function');
-    loadError = '';
-    return runSisterRequest;
-  } catch (error) {
-    loadError = String(error && error.message ? error.message : error);
-    throw error;
-  }
+function sessionFile() {
+  const root = process.env.NOVA_FLUID_SESSION_DIR || join(homedir(), 'Library', 'Application Support', 'powers-liquid-electron');
+  try { mkdirSync(root, { recursive: true }); } catch { }
+  return join(root, 'fluid-session.json');
+}
+
+function loadSession() {
+  try { return JSON.parse(readFileSync(sessionFile(), 'utf8')); } catch { return {}; }
+}
+
+function saveSession(data) {
+  try { writeFileSync(sessionFile(), JSON.stringify(data), { mode: 0o600 }); } catch { }
 }
 
 export class EmbeddedPowers {
@@ -32,16 +29,118 @@ export class EmbeddedPowers {
     this.opening = opening;
     this.active = null;
     this.sid = null;
-    this.messages = null;
+    const saved = loadSession();
+    this.messages = Array.isArray(saved.messages) ? saved.messages : null;
+    this.selection = saved.selection || null;
+    this.options = null;
+    this.pending = new Map();
+    this.worker = null;
+    this.buffer = '';
+    this.restarting = false;
+    this.startWorker();
+  }
+
+  persist() {
+    saveSession({ messages: this.messages, selection: this.selection || null, updatedAt: new Date().toISOString() });
+  }
+
+  startWorker() {
+    if (this.worker && !this.worker.killed) return;
+    const workspace = process.env.NOVA_FLUID_WORKSPACE || join(homedir(), 'NovaProjects');
+    try { mkdirSync(workspace, { recursive: true }); } catch { }
+    const bin = resolveNodeBinary();
+    const child = spawn(bin, [workerPath], {
+      cwd: workspace,
+      env: workerEnv(process.env, {
+        NOVA_FLUID_WORKSPACE: workspace,
+        NOVA_NODE_BIN: bin,
+        NOVA_PROJECTS: workspace,
+      }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    this.worker = child;
+    this.buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => this.onStdout(chunk));
+    child.stderr.on('data', chunk => {
+      const text = String(chunk || '').trim();
+      if (text) this.emit({ type: 'terminal-output', channel: 'stderr', text: text.slice(0, 4000) });
+    });
+    child.on('exit', (code, signal) => {
+      this.worker = null;
+      const pending = [...this.pending.values()];
+      this.pending.clear();
+      for (const item of pending) item.reject(new Error('Powers worker stopped.'));
+      if (this.active) {
+        this.active = null;
+        this.emit({ type: 'failure', message: 'The build worker stopped. Fluid is still running; send the request again to continue.' });
+        this.emit({ type: 'idle' });
+      }
+      if (!this.restarting) {
+        this.restarting = true;
+        setTimeout(() => { this.restarting = false; this.startWorker(); }, 250);
+      }
+      void code; void signal;
+    });
+  }
+
+  onStdout(chunk) {
+    this.buffer += chunk;
+    let idx;
+    while ((idx = this.buffer.indexOf('\n')) >= 0) {
+      const line = this.buffer.slice(0, idx);
+      this.buffer = this.buffer.slice(idx + 1);
+      if (!line.trim()) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { continue; }
+      if (msg.op === 'event' && msg.event) {
+        if (msg.event.type === 'idle') this.active = null;
+        this.emit(msg.event);
+        continue;
+      }
+      if (msg.op === 'opening' && msg.target) {
+        const signal = this.active || new AbortController().signal;
+        Promise.resolve(this.opening(msg.target, signal)).catch(() => {});
+        continue;
+      }
+      if (msg.id && this.pending.has(msg.id)) {
+        const item = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.ok) item.resolve(msg.result);
+        else item.reject(new Error(msg.error || 'Worker request failed.'));
+      }
+    }
+  }
+
+  request(op, payload = {}, timeoutMs = 0) {
+    this.startWorker();
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('Powers worker timed out.'));
+      }, timeoutMs) : null;
+      this.pending.set(id, {
+        resolve: value => { if (timer) clearTimeout(timer); resolve(value); },
+        reject: error => { if (timer) clearTimeout(timer); reject(error); },
+      });
+      try {
+        this.worker.stdin.write(JSON.stringify({ id, op, ...payload }) + '\n');
+      } catch (error) {
+        this.pending.delete(id);
+        if (timer) clearTimeout(timer);
+        reject(error);
+      }
+    });
   }
 
   async check() {
     try {
-      await loadPowers();
-      this.emit({ type: 'connection', connected: true, embedded: true });
-      return { ok: true, busy: !!this.active, queued: 0, running: this.active ? 1 : 0, embedded: true, source: 'powers' };
-    } catch {
-      this.emit({ type: 'connection', connected: false, embedded: true, message: loadError });
+      const result = await this.request('check', {}, 20000);
+      return result;
+    } catch (error) {
+      this.emit({ type: 'connection', connected: false, embedded: true, message: String(error?.message || error) });
       return null;
     }
   }
@@ -57,92 +156,52 @@ export class EmbeddedPowers {
     const ac = new AbortController();
     this.active = ac;
     this.emit({ type: 'state', message: 'Powers is working…' });
-    const receipts = new Receipts();
-    let completed = false;
     try {
-   const route=commandRoute(text);
-   if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
-   const target=launchIntent(text);
-   if(target){
-    const name=target.name==='web browser'?'browser':target.name;
-    this.emit({type:'work-start',tool:'launch_app',detail:name});
-    const result=await launchGui({tool:'launch_app',app:name},ac.signal);
-    this.emit({type:'work-result',tool:'launch_app',ok:result.ok});
-    if(!result.ok||!result.bundle)throw Error(result.error||'No application receipt.');
-    await this.opening({kind:'bundle',target:result.bundle},ac.signal);
-    return;
-   }
-      const run = await loadPowers();
-      this.emit({ type: 'connection', connected: true, embedded: true });
-      if (!this.sid) this.sid = randomUUID();
-   const intent=launchIntent(text);const prompt=intent?realAppPrompt(intent,text):settingsIntent(text)?realAppPrompt({kind:'settings'},text):text;
-   const action=route==='build'||/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+(?!sure\b|sense\b|me (?:laugh|smile)\b)/i.test(text);
-   const requestText=action?'User request: '+text+'\nUse your permitted Powers tools to produce the requested artifact in the appropriate technology. Use HTML for a requested web page, not as a substitute for a native app. Verify the result and report its location. Respect all permissions and safety checks. Ask for essential missing details. Report only verified results or a specific blocker.':prompt;
-
-      const pin=this.selection;
-      const answer = await run(requestText, {
-        ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
-        messages: this.messages || undefined,
-        signal: ac.signal,
-        onConversation: conversation => { this.messages = conversation; },
-        onToken: token => {
-          if (typeof token === 'string' && token) this.emit({ type: 'delta', text: token.slice(0, 100000) });
-        },
-        onStep: async step => {
-          const ev = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
-          if (ev) this.emit(ev);
-          if (step?.type === 'action' && ev) receipts.action(step.tool, step.input);
-          if (step?.type === 'result' && ev) {
-            const target = receipts.result(step.tool, step);
-            if (target) this.opening(target, ac.signal);
-          }
-        },
-      });
-      if (ac.signal.aborted) throw Error('Stop requested.');
-      completed = true;
-      this.emit({ type: 'final', text: String(answer ?? '').slice(0, 100000) });
+      const result = await this.request('send', { text, messages: this.messages, selection: this.selection });
+      if (result?.messages) this.messages = result.messages;
+      if (result?.selection) this.selection = result.selection;
+      this.persist();
     } catch (error) {
       if (this.active === ac) {
-        this.sid = null;
         this.emit({
           type: 'failure',
-          message: ac.signal.aborted ? 'Stop requested. Already dispatched actions may finish.' : safeText(error && error.message ? error.message : error, 300)
+          message: ac.signal.aborted ? 'Stop requested. Already dispatched actions may finish.' : String(error?.message || error).slice(0, 300),
         });
-      }
-    } finally {
-      receipts.clear();
-      if (this.active === ac) {
-        this.active = null;
         this.emit({ type: 'idle' });
       }
-      if (!completed && !ac.signal.aborted) this.messages = this.messages;
+    } finally {
+      if (this.active === ac) this.active = null;
     }
   }
 
   cancel() {
     this.active?.abort();
     this.sid = null;
+    void this.request('cancel', {}, 4000).catch(() => {
+      try { this.worker?.kill('SIGTERM'); } catch { }
+    });
+    setTimeout(() => {
+      if (this.active) {
+        try { this.worker?.kill('SIGTERM'); } catch { }
+      }
+    }, 1500);
   }
 
-  async catalog(choice){
-    if(choice===undefined){
-      const mod=await import('../powers/nova-powers.mjs');
-      if(!this.pending)this.pending=mod.desktopCatalog().finally(()=>this.pending=null);
-      this.options=await this.pending;
-      return {...this.options,active:this.selection||null}
+  async catalog(choice) {
+    if (choice === undefined) {
+      const result = await this.request('catalog', {}, 60000);
+      this.options = result;
+      return { ...result, active: this.selection || result?.active || null };
     }
-    const {provider,model}=choice||{},o=this.options;
-    if(this.active||!o||!Object.hasOwn(o.groups,provider)||o.missing.includes(provider)||!o.groups[provider].includes(model))throw Error('Unavailable');
-    this.selection=Object.freeze({provider,model});
-    return this.selection
+    const result = await this.request('select', { choice }, 15000);
+    this.selection = result;
+    this.persist();
+    return result;
   }
-  async browserFrame(signal){
-   const {SisterBrowser}=await import('../powers/nova-browser.mjs');
-   if(signal.aborted||!(await SisterBrowser.status()).open)return null;
-   const shot=await SisterBrowser.screenshot('nova-powers-ui-browser.png',{fullPage:false});
-   if(!shot.ok||signal.aborted)return null;
-   const data=await (await import('node:fs/promises')).readFile(shot.path);
-   if(data.length>5242880||data.readUInt32BE(0)!==0x89504e47)return null;
-   return {type:'browser-frame',data:'data:image/png;base64,'+data.toString('base64')}
+
+  async browserFrame(signal) {
+    if (signal?.aborted) return null;
+    try { return await this.request('browserFrame', {}, 15000); }
+    catch { return null; }
   }
 }

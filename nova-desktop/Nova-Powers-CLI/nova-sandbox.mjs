@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 
 const LIMIT = 1024 * 1024;
 const quote = s => JSON.stringify(s);
@@ -16,8 +17,9 @@ export function previewSource(candidate, testSource = '', opts = {}) {
   try {
     const file = path.join(dir, 'candidate.mjs');
     fs.writeFileSync(file, candidate, { mode: 0o600 });
-    const env = { PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir };
-    const syntax = spawnSync(process.execPath, ['--check', file], {
+    const nodeBin = nodeExecutable();
+    const env = { ...nodeEnv({ PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir }), HOME: dir, TMPDIR: dir };
+    const syntax = spawnSync(nodeBin, ['--check', file], {
       cwd: dir, env, timeout: 30000, encoding: 'utf8', maxBuffer: 65536
     });
     if (syntax.error || syntax.status !== 0)
@@ -35,14 +37,14 @@ export function previewSource(candidate, testSource = '', opts = {}) {
       // Strict mode (default everywhere else): unchanged hard denies.
       relaxed ? '(allow network*)' : '(deny network*)',
       relaxed ? '(allow process-fork)' : '(deny process-fork)',
-      '(deny process-exec (require-not (literal ' + quote(process.execPath) + ')))',
+      '(deny process-exec (require-not (literal ' + quote(nodeBin) + ')))',
       // Write containment holds in BOTH modes — never relaxed.
       '(deny file-write* (require-not (subpath ' + quote(realDir) + ')))',
-      '(deny file-read* (require-all (subpath ' + quote(os.homedir()) + ') (require-not (literal ' + quote(process.execPath) + '))))',
+      '(deny file-read* (require-all (subpath ' + quote(os.homedir()) + ') (require-not (literal ' + quote(nodeBin) + '))))',
       '(deny file-read* (subpath "/Volumes"))'
     ].join('\n');
     const result = spawnSync('/usr/bin/sandbox-exec',
-      ['-p', profile, process.execPath, path.join(realDir, 'test.mjs')], {
+      ['-p', profile, nodeBin, path.join(realDir, 'test.mjs')], {
         cwd: realDir, env, timeout: 30000, encoding: 'utf8', maxBuffer: 65536
       });
     if (result.error || result.status !== 0) {
