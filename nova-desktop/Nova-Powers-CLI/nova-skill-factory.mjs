@@ -436,6 +436,15 @@ export async function runSkillFactory(request = {}, opts = {}) {
       return { ok: true, state: 'REGISTERED', created: true, reused: false, skill: saved.skill, evidence: check.result, run };
     }
 
+    // A newly registered skill crosses the persistence boundary before it
+    // executes. Re-read and verify the saved record so a concurrent or
+    // corrupted registry write cannot run an implementation that was not the
+    // one validated above.
+    const savedIntegrity = verifyIntegrity(getSkill(name) || saved.skill);
+    if (!savedIntegrity.ok) {
+      mark('FAILED', { error: savedIntegrity.error, phase: 'pre-execution-integrity' });
+      return { ok: false, state: 'FAILED', created: true, skill: saved.skill, evidence: savedIntegrity, run, error: savedIntegrity.error };
+    }
     mark('EXECUTING', { name });
     const executed = await runImplementation(saved.skill, extractInput(objective, recipe, request.input), signal, request);
     recordExecution(name, { ok: executed.ok === true, durationMs: executed.durationMs || 0, created: true });

@@ -88,12 +88,16 @@ test('incremental rebuild checks changed modules again',async t=>{
     const source=await fs.readFile(new URL('../'+name,import.meta.url),'utf8');
     await fs.writeFile(path.join(dir,name),source.replace('os.homedir()',JSON.stringify(dir)));
   }
+  // The temporary rebuild is a repository-relative module graph. Copy the
+  // shared Node resolver as well; hard-coded machine paths make this harness
+  // fail on a fresh checkout and hide the actual incremental-rebuild result.
+  await fs.copyFile(new URL('../nova-node-exec.mjs',import.meta.url),path.join(dir,'nova-node-exec.mjs'));
   const {NovaSelfHeal}=await import(pathToFileURL(path.join(dir,'nova-self-heal.mjs')));
   assert.equal((await NovaSelfHeal.rebuild()).reused,0);
-  assert.equal((await NovaSelfHeal.rebuild()).reused,4);
+  assert.equal((await NovaSelfHeal.rebuild()).reused,5);
   await write('export default ;');
   const result=await NovaSelfHeal.rebuild();
-  assert.equal(result.reused,3);
+  assert.equal(result.reused,4);
   assert.equal(result.ok,false);
 });
 
