@@ -2508,7 +2508,7 @@ window.powersNativeEvent=(event)=>{
    if(typeof event.text==='string'){
     transcript.delta(event.text);syncTranscript();
     received=(received+event.text).slice(-12000);const parts=chunks(received);const recent=parts[parts.length-1];
-
+    
    }
    break;
   case 'reset': received='';transcript.resetReply();syncTranscript();temporary('Powers is working…');break;
