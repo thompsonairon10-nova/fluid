@@ -2,7 +2,7 @@ import { readFile, stat, lstat, cp, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, join, relative, resolve } from 'node:path';
 
-export const APPROVED_RENDERER_SHA256 = 'ad02f65c728cae26f110452ca2460a50dac9d37d9e6f6f9711505b832899f73e';
+export const APPROVED_RENDERER_SHA256 = '23b7a3a9e0535627bf9aeeb0e9a7c6acc5eb36de3f7f754907a4f37ca5fd0d0d';
 export const REJECTED_RENDERER_SHA256 = 'aa6d45a3502e6cef92225f940eeefb6d7ec96a9f8905d6d74e099759ed233e6a';
 export const TOOLCHAIN = Object.freeze({ electron: '45.8.2', '@electron/packager': '20.3.1', esbuild: '0.28.2' });
 export const NOVA_JPEG_SHA256 = '5fabdf37c058a3e69480aacae058ec620a17d9e0cef62759c75d237b1322a469';
