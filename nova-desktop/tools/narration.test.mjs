@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NarrationSession, narrationSettingIntent } from '../src/narration.mjs';
+import { saveSession } from '../src/session-store.mjs';
 
 test('narration settings parse on and off commands', () => {
   assert.equal(narrationSettingIntent('turn live narration on'), true);
@@ -18,6 +22,7 @@ test('narration emits confirmed action, streamed log, and result', () => {
   session.onStep({ type: 'result', tool: 'run_command', ok: true, exitCode: 0, summary: 'built' });
   session.finishTurn({ answer: 'Done.' });
   assert.ok(events.some(event => event.type === 'narration' && event.status === 'running'));
+  assert.equal(events.find(event => event.type === 'narration')?.confirmed, false);
   assert.ok(events.some(event => event.type === 'narration-update' && event.log.includes('building')));
   assert.ok(events.some(event => event.type === 'narration-update' && event.status === 'completed' && event.confirmed));
   assert.ok(saved.length > 0);
@@ -33,4 +38,29 @@ test('narration preserves failure, cancellation, and next-step guidance', () => 
   const failed = events.filter(event => event.type === 'narration-update').find(event => event.status === 'failed');
   assert.equal(failed.confirmed, true);
   assert.match(failed.next, /recovery|blocker|retry/i);
+});
+
+test('restores unfinished work as blocked and recoverable', () => {
+  const session = new NarrationSession();
+  session.restore({ enabled: true, items: [{ id: 'step-1', seq: 1, status: 'running', doing: 'Running a build.' }] });
+  assert.equal(session.items[0].status, 'blocked');
+  assert.match(session.items[0].error, /restarted/i);
+  assert.match(session.items[0].next, /resume/i);
+  assert.equal(session.current, null);
+});
+
+test('session writes merge fields and leave a valid complete JSON file', () => {
+  const previous = process.env.NOVA_FLUID_SESSION_DIR;
+  const root = mkdtempSync(join(tmpdir(), 'fluid-session-test-'));
+  process.env.NOVA_FLUID_SESSION_DIR = root;
+  try {
+    saveSession({ messages: [{ role: 'user', content: 'hello' }] });
+    saveSession({ narration: { enabled: true, items: [{ status: 'completed' }] } });
+    const stored = JSON.parse(readFileSync(join(root, 'fluid-session.json'), 'utf8'));
+    assert.equal(stored.messages[0].content, 'hello');
+    assert.equal(stored.narration.items[0].status, 'completed');
+  } finally {
+    if (previous === undefined) delete process.env.NOVA_FLUID_SESSION_DIR;
+    else process.env.NOVA_FLUID_SESSION_DIR = previous;
+  }
 });

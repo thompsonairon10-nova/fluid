@@ -103,7 +103,10 @@ export class EmbeddedPowers {
   }
 
   historyEvent() {
-    return this.narrationHistory;
+    return {
+      ...this.narrationHistory,
+      messages: Array.isArray(this.messages) ? this.messages.slice(-60) : [],
+    };
   }
 
   request(op, payload = {}, timeoutMs = 0) {

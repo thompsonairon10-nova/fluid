@@ -82,11 +82,13 @@ export class NarrationSession {
     this.request = '';
     this.lastThought = '';
     this.turnId = '';
+    this.persistTimer = null;
+    this.pendingSnapshot = null;
   }
 
   setEnabled(enabled) {
     this.enabled = enabled !== false;
-    this.persist(this.snapshot());
+    this.queuePersist(true);
   }
 
   snapshot() {
@@ -99,10 +101,21 @@ export class NarrationSession {
 
   restore(saved = {}) {
     this.enabled = defaultLiveNarration(saved.enabled);
-    this.items = Array.isArray(saved.items) ? saved.items.slice(-ITEM_LIMIT) : [];
+    this.items = (Array.isArray(saved.items) ? saved.items.slice(-ITEM_LIMIT) : []).map(item => {
+      if (item?.status !== 'running') return item;
+      return {
+        ...item,
+        status: 'blocked',
+        doing: item.doing || 'Recovered an unfinished task.',
+        error: item.error || 'Fluid restarted before this step finished.',
+        next: item.next || 'Send the request again to resume from the preserved conversation.',
+        confirmed: true,
+        assumption: false,
+      };
+    });
     this.request = clip(saved.request || '', 400);
     this.sequence = this.items.reduce((max, item) => Math.max(max, Number(item.seq) || 0), 0);
-    this.current = [...this.items].reverse().find(item => item.status === 'running') || null;
+    this.current = null;
   }
 
   nextId(prefix) {
@@ -131,8 +144,27 @@ export class NarrationSession {
       speak: item.speak || '',
     };
     this.emit(event);
-    this.persist(this.snapshot());
+    this.queuePersist();
     return item;
+  }
+
+  queuePersist(immediate = false) {
+    this.pendingSnapshot = this.snapshot();
+    if (immediate) {
+      if (this.persistTimer) clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+      const snapshot = this.pendingSnapshot;
+      this.pendingSnapshot = null;
+      this.persist(snapshot);
+      return;
+    }
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      const snapshot = this.pendingSnapshot;
+      this.pendingSnapshot = null;
+      if (snapshot) this.persist(snapshot);
+    }, 150);
   }
 
   push(fields) {
@@ -190,7 +222,7 @@ export class NarrationSession {
       progress: 'Turn started. Waiting for the first real step.',
       result: '',
       next: 'Choose and run the first permitted tool for this request.',
-      confirmed: true,
+      confirmed: false,
       speak: 'Starting the requested work.',
     });
   }
@@ -210,7 +242,7 @@ export class NarrationSession {
         using: 'Powers runtime',
         progress: step.phase === 'thinking' ? `Round ${step.round || 1}: thinking.` : text,
         next: 'Run a real tool if the request needs one, otherwise answer.',
-        confirmed: true,
+        confirmed: false,
         speak: text,
       });
       return;
@@ -255,7 +287,7 @@ export class NarrationSession {
         using,
         progress: TERMINAL_TOOLS.has(tool) ? 'Command started. Waiting for real output and an exit result.' : 'Tool started. Waiting for its actual result.',
         next: 'Report the confirmed tool result, then continue or recover.',
-        confirmed: true,
+        confirmed: false,
         speak: `Running ${tool}.`,
         tool,
       });
@@ -306,7 +338,7 @@ export class NarrationSession {
         using: channel === 'stderr' ? 'stderr' : 'stdout',
         progress: 'Live command output is arriving.',
         next: 'Wait for the command to finish and confirm the exit result.',
-        confirmed: true,
+        confirmed: false,
         log: chunk,
         logSummary: clip(chunk.split('\n').filter(Boolean).slice(-1)[0] || 'Command output', 180),
       });
@@ -328,7 +360,7 @@ export class NarrationSession {
         result: cancelled ? 'Stop requested. Already dispatched actions may finish.' : error ? clip(error, 400) : 'Turn finished.',
         error: cancelled || error ? clip(error || 'cancelled', 400) : '',
         next: cancelled ? 'Send the request again if you want to continue.' : error ? 'Report the blocker or retry with a different permitted method.' : 'No further tool step is running.',
-        confirmed: true,
+        confirmed: cancelled || Boolean(error),
       });
     }
     this.push({
@@ -341,9 +373,10 @@ export class NarrationSession {
       result: clip(answer || error || (cancelled ? 'Cancelled.' : 'Finished.'), 500),
       error: error ? clip(error, 400) : '',
       next: cancelled || error ? 'Resume from the preserved conversation when ready.' : 'Ready for the next request.',
-      confirmed: true,
+      confirmed: cancelled || Boolean(error),
       speak: cancelled ? 'The task was cancelled.' : error ? 'The task hit an error.' : 'The task finished.',
     });
+    this.queuePersist(true);
   }
 
   note(fields) {

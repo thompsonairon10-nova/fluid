@@ -1152,6 +1152,15 @@ class Transcript {
   if(this.items.length>this.limit)this.items.splice(0,this.items.length-this.limit);
   return entry;
  }
+ restoreMessages(messages){
+  if(!Array.isArray(messages)||this.items.length)return;
+  for(const message of messages.slice(-this.limit)){
+   const role=message?.role==='assistant'?'powers':message?.role==='user'?'user':null;
+   const content=typeof message?.content==='string'?message.content:typeof message?.text==='string'?message.text:'';
+   if(!role||!content||role==='user'&&/^TOOL_RESULT\s*\(/.test(content))continue;
+   this.push(role,content);
+  }
+ }
  restoreNarration(items){for(const item of Array.isArray(items)?items:[])this.narration(item);}
 }
 
@@ -1853,7 +1862,7 @@ function syncTranscript(){
    const n=entry.narration||{},open=row.querySelector('details')?.open===true;row.className=`narration narration-${n.status||'running'}`;row.replaceChildren();
    const details=document.createElement('details');details.open=open;
    const summary=document.createElement('summary');summary.textContent=`${String(n.status||'running').toUpperCase()} · ${n.doing||n.result||'Working…'}`;details.append(summary);
-   const meta=document.createElement('div');meta.className='narration-meta';meta.textContent=[n.why?`Why: ${n.why}`:'',n.using?`Using: ${n.using}`:'',n.progress?`Progress: ${n.progress}`:'',n.result?`Result: ${n.result}`:'',n.error?`Error: ${n.error}`:'',n.next?`Next: ${n.next}`:'',n.confirmed===true?'Confirmed result':n.assumption===true?'Assumption / not yet confirmed':''].filter(Boolean).join('\n');details.append(meta);
+   const meta=document.createElement('div');meta.className='narration-meta';meta.textContent=[n.why?`Why: ${n.why}`:'',n.using?`Using: ${n.using}`:'',n.progress?`Progress: ${n.progress}`:'',n.result?`Result: ${n.result}`:'',n.error?`Error: ${n.error}`:'',n.next?`Next: ${n.next}`:'',n.status==='running'?'Awaiting confirmed result':n.confirmed===true?'Confirmed result':n.assumption===true?'Assumption / not yet confirmed':''].filter(Boolean).join('\n');details.append(meta);
    if(n.log){const log=document.createElement('pre');log.className='narration-log';log.textContent=n.log;details.append(log)}
    row.append(details);continue;
   }
@@ -1903,7 +1912,7 @@ window.powersNativeEvent=(event)=>{
    feedback.textContent=connected?'Local Powers service responded.':'Powers service unavailable.';
    break;
   case 'narration-history':
-   transcript.restoreNarration(event.items);syncTranscript();break;
+   transcript.restoreMessages(event.messages);transcript.restoreNarration(event.items);syncTranscript();break;
   case 'narration':case 'narration-update':
    transcript.narration(event);syncTranscript();break;
   case 'narration-setting':
