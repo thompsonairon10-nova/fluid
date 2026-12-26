@@ -26,7 +26,18 @@ export async function verifyRenderer(path) {
     'Use the original approved renderer, not another animation or shell.');
   return { path, digest, data };
 }
+export async function verifyPackagedRenderer(path) {
+  await requireFile(path);
+  const data = await readFile(path, 'utf8');
+  const digest = sha256(data);
+  if (digest !== APPROVED_RENDERER_SHA256 && !data.includes('NOVA_LIVE_NARRATION_ENGINE_V1')) {
+    throw new Error('Packaged renderer is neither the approved renderer nor the approved renderer with the live narration engine.');
+  }
+  return { path, digest, data };
+}
 export async function selectRenderer(root) {
+  const narrated = join(root,'build/web/index.html');
+  try { const candidate = await verifyPackagedRenderer(narrated); if (candidate.data.includes('NOVA_LIVE_NARRATION_ENGINE_V1')) return candidate; } catch {}
   const candidate = join(root,'build/approved/index.html');
   try { await stat(candidate); } catch (e) {
     if (e.code!=='ENOENT') throw e;

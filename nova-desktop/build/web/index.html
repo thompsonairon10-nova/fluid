@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8KyF7mf9xBXqI+Zd7ivWOM3VY9tssC0z6oolMUBjI8Q='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gBVIxQZCF5rnswtiaDsf1y2Cz7I4ZQX7ExZ1ThT9Zg='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2457,11 +2457,24 @@ const modelsUI=(()=>{
  return {hide,open}
 })();
 
+
+// NOVA_LIVE_NARRATION_ENGINE_V1: behavior bridge only. The approved 3D renderer and layout remain unchanged.
+const narrationSpeechQueue=[];let narrationSpeechDraining=false;
+function narrationPlainText(value){return String(value??'').normalize('NFKC').replace(/\`\`\`[\s\S]*?\`\`\`/g,' ').replace(/\`([^\`]*)\`/g,'$1').replace(/https?:\/\/\S+/gi,' web link ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[^\p{L}\p{N}\s.,!?']/gu,' ').replace(/\s+/g,' ').trim().slice(0,900)}
+async function drainNarrationSpeech(){if(narrationSpeechDraining)return;narrationSpeechDraining=true;try{while(narrationSpeechQueue.length&&!muted){await speakReply(narrationSpeechQueue.shift())}}finally{narrationSpeechDraining=false}}
+function speakNarration(text){const clean=narrationPlainText(text);if(clean&&!muted){narrationSpeechQueue.push(clean);void drainNarrationSpeech()}}
+function showNarration(event){
+ const status=narrationPlainText(event.status||'running');const doing=narrationPlainText(event.doing);const why=narrationPlainText(event.why);const using=narrationPlainText(event.using);const progress=narrationPlainText(event.progress);const result=narrationPlainText(event.result);const error=narrationPlainText(event.error);const next=narrationPlainText(event.next);
+ const visible=[];if(doing)visible.push('Now '+doing);if(why)visible.push('Why '+why);if(using)visible.push('Using '+using);if(progress)visible.push('Progress '+progress);if(result)visible.push('Result '+result);if(error)visible.push('Error '+error);if(next)visible.push('Next '+next);if(visible.length)showStatus(visible.join('. ')+'.');
+ const spoken=[];if(status==='failed')spoken.push('This step failed');else if(status==='blocked')spoken.push('This step is blocked');else if(status==='cancelled')spoken.push('This step was cancelled');else if(status==='completed')spoken.push('This step completed');if(doing)spoken.push('I am '+doing);if(why)spoken.push('because '+why);if(using)spoken.push('I am using '+using);if(progress)spoken.push('Progress is '+progress);if(result)spoken.push('The result is '+result);if(error)spoken.push('The error is '+error);if(next)spoken.push('Next I will '+next);if(!spoken.length)spoken.push(narrationPlainText(event.speak)||'Starting the next step');speakNarration(spoken.join('. ')+'.');
+}
+
 window.powersNativeEvent=(event)=>{
  if(event.type==='live-line'){if(mirror){transcript.push(event.who,'Live · '+event.text);syncTranscript()}return}
  if(event.type==='live-end'){mirror=false;checkMic();showStatus('Local listener disconnected.');return}
 
  if(!event||typeof event.type!=='string')return;
+ if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}
  bodyActivity.on(event,performance.now());
  switch(event.type){
   case 'connection':

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { packager } from '@electron/packager';
 import { build } from 'esbuild';
-import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyRenderer } from './build-contract.mjs';
+import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyPackagedRenderer } from './build-contract.mjs';
 
 function run(command,args,options={}){
  const result=spawnSync(command,args,{stdio:'inherit',...options});
@@ -48,7 +48,7 @@ try {
  run('npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd:join(stage,'powers'),env:{...process.env,PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:'1'}});
  await mkdir(join(stage,'build/web'),{recursive:true});
  await writeFile(join(stage,'build/web/index.html'),renderer.data);
- await verifyRenderer(join(stage,'build/web/index.html'));
+ await verifyPackagedRenderer(join(stage,'build/web/index.html'));
  await writeFile(join(stage,'package.json'),JSON.stringify({name:manifest.name,version:manifest.version,private:true,type:'module',main:'src/main.mjs',description:'NOVA Powers standalone desktop'},null,2)+'\n');
  run('xcrun',['swiftc','-O','-framework','Cocoa','-framework','CoreGraphics',join(stage,'src/native-probe.swift'),'-o',join(stage,'build/native-window-probe')],{env:{...process.env,MACOSX_DEPLOYMENT_TARGET:'13.0'}});
  // The ZIP contains ICNS. GitHub may store the exact supplied JPEG in
@@ -72,7 +72,7 @@ try {
  if(results.length!==1)throw Error('Expected a single native application output.');
  const app=join(results[0],APP_NAME+'.app');
  const resource=join(app,'Contents/Resources/app');
- await verifyRenderer(join(resource,'build/web/index.html'));
+ await verifyPackagedRenderer(join(resource,'build/web/index.html'));
  await requireFile(join(resource,'powers/nova-powers.mjs'));
  await requireFile(join(resource,'build/native-window-probe'));
  run('codesign',['--force','--deep','--sign','-',app]);

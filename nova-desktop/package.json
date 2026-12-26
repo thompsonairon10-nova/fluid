@@ -9,9 +9,9 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build:web": "node tools/rebuild-approved-web.mjs",
+    "build:web": "node tools/build-approved-with-narration.mjs",
     "verify:layout": "node tools/verify-package-inputs.mjs",
-    "package:darwin-x64": "node tools/package-darwin-x64.mjs",
+    "package:darwin-x64": "node tools/build-approved-with-narration.mjs && node tools/package-darwin-x64.mjs",
     "test:packaging": "node --test tools/package-contract.test.mjs",
     "prepare:approved-renderer": "node tools/prepare-approved-renderer.mjs"
   },
