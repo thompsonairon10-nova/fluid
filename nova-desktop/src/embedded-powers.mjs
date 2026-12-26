@@ -1,27 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveNodeBinary, workerEnv } from './node-bin.mjs';
+import { loadSession, saveSession } from './session-store.mjs';
 
 const base = dirname(fileURLToPath(import.meta.url));
 const workerPath = join(base, 'powers-worker.mjs');
-
-function sessionFile() {
-  const root = process.env.NOVA_FLUID_SESSION_DIR || join(homedir(), 'Library', 'Application Support', 'powers-liquid-electron');
-  try { mkdirSync(root, { recursive: true }); } catch { }
-  return join(root, 'fluid-session.json');
-}
-
-function loadSession() {
-  try { return JSON.parse(readFileSync(sessionFile(), 'utf8')); } catch { return {}; }
-}
-
-function saveSession(data) {
-  try { writeFileSync(sessionFile(), JSON.stringify(data), { mode: 0o600 }); } catch { }
-}
 
 export class EmbeddedPowers {
   constructor({ emit = () => {}, opening = () => {} } = {}) {
@@ -42,7 +29,7 @@ export class EmbeddedPowers {
   }
 
   persist() {
-    saveSession({ messages: this.messages, selection: this.selection || null, updatedAt: new Date().toISOString() });
+    saveSession({ messages: this.messages, selection: this.selection || null });
   }
 
   startWorker() {
