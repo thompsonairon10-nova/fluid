@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {verifyPinnedManifest,verifyRenderer,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
+
+test('build dependencies pinned and lockfile exact',async()=>{
+ verifyPinnedManifest(JSON.parse(await readFile('package.json','utf8')),JSON.parse(await readFile('package-lock.json','utf8')));
+});
+test('rejects unapproved or altered renderer',async()=>{
+ const d=await mkdtemp(join(tmpdir(),'nova-test-'));
+ try{const p=join(d,'index.html');await writeFile(p,'<!doctype html><body>Not the owner-approved renderer</body>');
+ await assert.rejects(verifyRenderer(p),/Renderer checksum mismatch/);}
+ finally{await rm(d,{recursive:true,force:true});}
+});
+test('hashes are distinct and valid',()=>{
+ assert.match(APPROVED_RENDERER_SHA256,/^[0-9a-f]{64}$/);
+ assert.match(REJECTED_RENDERER_SHA256,/^[0-9a-f]{64}$/);
+ assert.notEqual(APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256);
+ assert.equal(sha256(Buffer.from('abc')),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+test('private/generated paths excluded',()=>{
+ for(const name of ['.env','/.git/config','powers/node_modules/a','projects/client/index.html','logs/a','config-credentials.json','foo.sqlite','foo.mjs.bak-before-change','secrets/api.json'])assert.equal(safeRelativePath(name),false,name);
+ for(const name of ['src/main.mjs','powers/nova-powers.mjs','skills/coding.md','assets/NOVA.icns'])assert.equal(safeRelativePath(name),true,name);
+});
