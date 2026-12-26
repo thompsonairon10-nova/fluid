@@ -24,6 +24,8 @@ export class EmbeddedPowers {
     this.worker = null;
     this.buffer = '';
     this.restarting = false;
+    this.recoveryAttempts = 0;
+    this.recoveryWindowStarted = 0;
     this.narrationHistory = { type: 'narration-history', enabled: true, items: [] };
     this.startWorker();
   }
@@ -67,7 +69,63 @@ export class EmbeddedPowers {
       }
       if (!this.restarting) {
         this.restarting = true;
-        setTimeout(() => { this.restarting = false; this.startWorker(); }, 250);
+        const now = Date.now();
+        if (!this.recoveryWindowStarted || now - this.recoveryWindowStarted > 300000) {
+          this.recoveryWindowStarted = now;
+          this.recoveryAttempts = 0;
+        }
+        this.recoveryAttempts += 1;
+        const attempt = this.recoveryAttempts;
+        const reason = `Powers worker stopped${code != null ? ` with exit code ${code}` : signal ? ` after ${signal}` : ''}.`;
+        this.emit({
+          type: 'narration', id: `recovery-${now}`, seq: now, status: 'running',
+          doing: 'Recovering the Powers worker.',
+          why: reason,
+          using: 'Fluid worker supervisor',
+          progress: `Automatic recovery attempt ${attempt} of 2.`,
+          result: '', error: '', next: 'Restart the worker and verify its health before accepting another task.',
+          confirmed: false, assumption: false,
+          speak: 'The Powers worker stopped. I am recovering it now.'
+        });
+        if (attempt > 2) {
+          this.restarting = false;
+          this.emit({
+            type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'blocked',
+            doing: 'Automatic worker recovery stopped.',
+            why: 'The worker failed more than twice in the recovery window.',
+            using: 'Fluid worker supervisor',
+            progress: 'No command was replayed.', result: '', error: 'Recovery limit reached.',
+            next: 'Review the preserved conversation and start a new task after the runtime is repaired.',
+            confirmed: true, assumption: false,
+            speak: 'Automatic recovery is blocked after two attempts.'
+          });
+          return;
+        }
+        setTimeout(async () => {
+          this.restarting = false;
+          this.startWorker();
+          try {
+            await this.request('check', {}, 10000);
+            this.emit({
+              type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'completed',
+              doing: 'Recovered the Powers worker.',
+              why: 'The worker restarted after the failure.',
+              using: 'Fluid worker supervisor', progress: 'Health check passed.',
+              result: 'Powers is ready for the next request.', error: '', next: '',
+              confirmed: true, assumption: false,
+              speak: 'The Powers worker recovered and passed its health check.'
+            });
+          } catch (error) {
+            this.emit({
+              type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'failed',
+              doing: 'Worker recovery failed.', why: 'The restarted worker did not pass its health check.',
+              using: 'Fluid worker supervisor', progress: 'The failed task was not replayed.', result: '',
+              error: String(error?.message || error).slice(0, 300), next: 'Keep the session open and wait for the next bounded recovery attempt.',
+              confirmed: true, assumption: false,
+              speak: 'Worker recovery failed. I will keep the session safe and stop retrying this task.'
+            });
+          }
+        }, 250);
       }
       void code; void signal;
     });
