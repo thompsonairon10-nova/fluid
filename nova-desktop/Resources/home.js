@@ -202,8 +202,13 @@ form.addEventListener('submit',event=>{
   return;
  }
  if(native){
-  launchActive=false;manualDisplay=false;holdMouth=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
-  temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text});
+  const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+  launchActive=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
+  // Build/create requests must preserve the current particle body while Powers works.
+  // Only ordinary chat needs the connection placeholder/reset transition.
+  if(taskRequest)showStatus('Connecting to Powers while keeping the current form.');
+  else{manualDisplay=false;holdMouth=false;temporary('Connecting to Powers…');}
+  buttonState();nativePost('chat',{text:value.text});
  }else{
   manualDisplay=false;holdMouth=false;reset();input.value='';input.style.height='';feedback.textContent='Powers is not connected.';showStatus('Powers is offline. No live reply received. Connect the existing Powers CLI service on your Mac.');buttonState();
  }
