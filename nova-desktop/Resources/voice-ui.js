@@ -42,8 +42,9 @@ const skillTools=new Set(['list_skills','load_skill','absorb_skill','harvest_ses
 function readableName(value){return speechText(String(value??'').replace(/[_-]+/g,' '))||'tool'}
 function narrateWorkStart(tool,detail=''){
  const name=readableName(tool),what=speechText(detail);
- if(skillTools.has(String(tool)))speakReply(String(tool)==='load_skill'&&what?`I’m loading the ${what} skill.`:`I’m using the ${name} skill${what?`, ${what}`:''}.`);
- else speakReply(`I’m using ${name}${what?`, ${what}`:''}.`);
+ const skill=skillTools.has(String(tool))?name:'the '+name+' capability';
+ const action=what?` to ${what}`:'';
+ speakReply(`I’ll ${skillTools.has(String(tool))?'load and use':'use'} ${skill}${action}. I’ll explain each step as I go, then verify the result.`);
 }
 function narrateWorkResult(tool,ok,status=''){
  const name=readableName(tool),result=speechText(status);
