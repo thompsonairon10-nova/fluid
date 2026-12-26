@@ -1,0 +1,57 @@
+// Visual planning for a narrow, explicit open-app request. This module does
+// not execute anything: the already authenticated Powers runtime owns the
+// user's original real application action and receipt.
+const APPS=Object.freeze({
+ settings:{name:'System Settings',form:32,kind:'settings'},
+ 'system settings':{name:'System Settings',form:32,kind:'settings'},
+ 'system preferences':{name:'System Settings',form:32,kind:'settings'},
+ preferences:{name:'System Settings',form:32,kind:'settings'},
+ 'mac settings':{name:'System Settings',form:32,kind:'settings'},
+ 'macos settings':{name:'System Settings',form:32,kind:'settings'},
+ 'mac system settings':{name:'System Settings',form:32,kind:'settings'},
+ 'macos system settings':{name:'System Settings',form:32,kind:'settings'},
+ browser:{name:'web browser',form:20,kind:'browser'},
+ 'web browser':{name:'web browser',form:20,kind:'browser'},
+ chrome:{name:'Google Chrome',form:19,kind:'browser'},
+ 'google chrome':{name:'Google Chrome',form:19,kind:'browser'},
+ safari:{name:'Safari',form:20,kind:'browser'},
+ firefox:{name:'Firefox',form:20,kind:'browser'},
+ brave:{name:'Brave Browser',form:20,kind:'browser'},
+ edge:{name:'Microsoft Edge',form:20,kind:'browser'},
+ calculator:{name:'Calculator',form:22,kind:'native'},
+ treminal:{name:'Terminal',form:24,kind:'native'},
+ terminal:{name:'Terminal',form:24,kind:'native'},
+ finder:{name:'Finder',form:21,kind:'native'},
+ mail:{name:'Mail',form:26,kind:'native'},
+ calendar:{name:'Calendar',form:29,kind:'native'},
+ notes:{name:'Notes',form:23,kind:'native'},
+ music:{name:'Music',form:27,kind:'native'},
+ photos:{name:'Photos',form:28,kind:'native'}
+});
+export function launchIntent(text){
+ const s=String(text??'').trim().toLowerCase().replace(/^(?:hey )?(?:powers|nova)[, ]+/,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const m=s.match(/^(?:(?:hey powers[, ]+|please +|can you +|could you +|would you +))*(?:open(?: up)?|pull up|launch|show me) +(?:the +)?(.+?)(?: app)?(?: please)?$/);
+ if(!m||!Object.hasOwn(APPS,m[1]))return null;
+ return {...APPS[m[1]]};
+}
+// Presentation must occur before dispatch, not only a timer. A cancelled
+// prelude returns null forever; a delivered one can never emit twice.
+export class LaunchPrelude {
+ constructor(text,intent,{hold=280}={}){this.text=text;this.intent=intent;this.hold=hold;this.centerSince=null;this.finished=false;}
+ observe(now,centered,rendered){
+  if(this.finished||!centered||!rendered){if(!this.finished)this.centerSince=null;return null;}
+  if(this.centerSince===null)this.centerSince=now;
+  if(now-this.centerSince<this.hold)return null;
+  this.finished=true;return this.text;
+ }
+ cancel(){this.finished=true;}
+}
+export function realAppPrompt(intent,original){
+ if(!intent)return original;
+ if(intent.kind==='settings')return 'Open the real macOS System Settings app (System Preferences on older macOS) on this Mac using your existing permitted tool. Open only; do not change any setting. Report the actual tool result.';
+ if(intent.kind==='browser'){
+  const name=intent.name==='web browser'?'the default local macOS web browser (Safari if the default app is not known)':intent.name;
+  return 'Open '+name+' as a real, usable native application window on this Mac using your existing permitted local app-opening tool. Use an actual local application launch, not a headless browser, screenshot, or remote browser. Open only; do not navigate to a website or change settings. Report the actual tool result.';
+ }
+ return 'Open the real local macOS '+intent.name+' application on this Mac using your existing permitted app-opening tool. Open only; do not modify files or settings. Report the actual tool result.';
+}

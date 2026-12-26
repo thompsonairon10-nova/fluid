@@ -1,0 +1,14 @@
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('powersElectron',{
+ catalog:v=>ipcRenderer.invoke('powers:catalog',v),
+ voice:(k,arg)=>ipcRenderer.invoke('powers:voice',k,arg),
+ postMessage(event){
+  if(!event||!['status','chat','cancel'].includes(event.type))return;
+  if(event.type==='chat'&&(typeof event.text!=='string'||event.text.length>4000))return;
+  ipcRenderer.send('powers:request',event.type,event.type==='chat'?event.text:'');
+ },
+ subscribe(callback){
+  if(typeof callback!=='function')return;
+  ipcRenderer.on('powers:event',(_event,value)=>callback(value));
+ }
+});

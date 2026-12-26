@@ -1,0 +1,10 @@
+{
+  "name": "powers-liquid-electron",
+  "version": "2.13.0",
+  "type": "module",
+  "main": "src/main.mjs",
+  "description": "Electron desktop body for the existing Nova Powers CLI",
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Powers’ standalone liquid desktop home.">
+  <title>Powers · Liquid Home</title>
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <main class="home" aria-label="Powers liquid home">
+    <div id="stage" class="stage body-front" data-body-phase="centered">
+    <section class="scene" aria-label="Powers liquid avatar">
+      <img id="live-browser" hidden alt="Actual live Powers browser view (read-only)">
+      <canvas id="liquid-mesh" hidden tabindex="0" aria-label="Interactive particle body; click and hold visible dots to pull them, Shift-drag to rotate, wheel to zoom, space to pause."></canvas>
+      <canvas id="liquid" width="380" height="380" aria-label="Interactive three-dimensional water-like fluid. Drag or use arrow keys to rotate." tabindex="0"></canvas>
+      <div id="fallback" class="fallback" hidden role="img" aria-label="Simplified liquid animation"></div>
+      <p id="projection" class="sr-only" hidden></p>
+    </section>
+    <aside id="transcript" class="transcript" aria-label="Conversation between you and Powers" role="log" aria-live="polite" hidden></aside>
+    <section id="terminal" class="terminal-window" aria-label="Powers terminal" hidden>
+      <header><span class="terminal-icon" aria-hidden="true">›_</span><span>Powers Terminal</span><span id="terminal-state" class="terminal-state">IDLE</span></header>
+      <div id="terminal-lines" class="terminal-lines" role="log" aria-live="polite" aria-label="Terminal output"></div>
+    </section>
+    <section id="work-window" class="terminal-window work-window" aria-label="Powers background work" hidden>
+      <header><span class="terminal-icon" aria-hidden="true">◎</span><span>Background Work</span><span id="work-state" class="terminal-state">IDLE</span></header>
+      <div id="work-lines" class="terminal-lines" role="log" aria-live="polite" aria-label="Background activity"></div>
+    </section>
+    </div>
+    <form id="message-form" class="composer" aria-label="Message Powers in the local preview">
+      <label for="message" class="sr-only">Message Powers</label>
+      <textarea id="message" rows="1" maxlength="4000" placeholder="Message Powers · offline preview" required aria-describedby="feedback"></textarea>
+      <button type="submit" id="send" aria-label="Send message" title="Send message">Send</button>
+    </form>
+    <span id="feedback" class="sr-only" role="status">Powers local connection status.</span>
+  </main>
+  <script type="module" src="home.js"></script>
+</body>
+</html>

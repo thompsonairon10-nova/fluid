@@ -1,0 +1,153 @@
+:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{overflow:hidden}
+.home{width:100%;height:100vh;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:stretch;justify-items:center;overflow:hidden;padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#000}
+.scene{position:relative;min-width:0;min-height:0;width:100%;display:grid;place-items:center;isolation:isolate}
+.scene canvas{display:block;max-width:100%;max-height:100%;width:min(94vw, 77vh, 740px);width:min(94vw, 77dvh, 740px);aspect-ratio:1;object-fit:contain;touch-action:none;cursor:grab;outline:none}
+.projection{position:absolute;bottom:clamp(8px,4vh,32px);left:50%;transform:translateX(-50%);max-width:min(90%,680px);margin:0;text-align:center;color:#e4e8ea;font-size:clamp(15px,2vw,21px);letter-spacing:-.015em;white-space:pre-wrap;overflow-wrap:anywhere;max-height:24%;overflow:auto;background:#0009;padding:4px 10px;border-radius:8px;text-shadow:0 2px 15px #000;pointer-events:none}
+.composer{width:min(100%,720px);display:flex;align-items:flex-end;gap:8px;background:#101010;border:1px solid #363636;border-radius:28px;padding:7px;margin:0 auto;box-shadow:0 6px 32px #000}
+.composer textarea{flex:1;min-width:0;max-height:120px;min-height:46px;margin:0;resize:none;border:0;border-radius:20px;background:transparent;color:#f5f5f5;font:inherit;padding:12px 13px;outline:none;scrollbar-width:thin}
+.composer textarea::placeholder{color:#969696;opacity:1}
+.composer:focus-within{border-color:#6f6f6f}
+.composer button{font:inherit;font-weight:700;color:#080808;background:#f0f0f0;border:0;min-width:70px;min-height:46px;padding:0 17px;border-radius:24px;cursor:pointer;flex-shrink:0}
+.composer button:disabled{opacity:.38;cursor:default}
+.composer button:focus-visible,.composer textarea:focus-visible{outline:2px solid #90e3dc;outline-offset:1px}
+.fallback{width:min(55vw,44dvh,360px);aspect-ratio:1;border-radius:41% 59% 61% 39% / 42% 58% 42% 58%;background:radial-gradient(ellipse at 28% 22%,#e8f9ffaa 0 2%,#487d9755 16%,#1a303b22 50%,#99d5e5bb 73%,#36545c55 82%,#0000 90%);box-shadow:inset 0 0 14px #dff8fd77,inset 9px -7px 18px #243b4b77;animation:liquid 6s ease-in-out infinite alternate}
+.fallback[data-shape="1"]{border-radius:50%}.fallback[data-shape="3"]{border-radius:30% 42% 22% 28%;transform:scaleY(1.25)}
+@keyframes liquid{to{border-radius:55% 45% 36% 64% / 54% 37% 63% 46%;transform:rotate(12deg)}}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+@media(min-width:900px){.home{padding-bottom:24px}.composer{margin-bottom:0}}
+@media(max-width:380px){.composer textarea{padding:12px 8px;font-size:15px}.composer button{min-width:63px;padding:0 12px}}
+@media(max-height:380px){.home{padding-bottom:4px}.scene canvas{width:min(100vw,100dvh,450px)}.projection{bottom:2px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){.fallback{animation:none}}
+
+.scene canvas:active{cursor:grabbing}.scene canvas:focus-visible{outline:1px solid #555;outline-offset:-4px;border-radius:22px}
+
+/* Conversation stays in one unobtrusive right-side column. The liquid remains
+   centered on wide screens and centers in the available space on smaller ones. */
+.stage{width:100%;min-height:0;min-width:0;position:relative;display:grid;place-items:center;overflow:hidden}
+.stage .scene{height:100%;width:100%}
+.transcript{position:absolute;right:clamp(4px,2vw,28px);top:0;bottom:0;width:min(29vw,355px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#343434 #000;display:flex;flex-direction:column;gap:19px;padding:clamp(16px,5vh,54px) 3px 18px 8px;background:#000;z-index:3}
+.transcript article{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px;line-height:1.5}
+.transcript article .who{display:block;color:#a0acb0;font-size:12px;font-weight:650;letter-spacing:.025em;margin:0 0 3px}
+.transcript article p{margin:0;color:#ededed;font-size:15px}
+.transcript article.user{text-align:right;align-self:flex-end}
+.transcript article.user .who{color:#a8dcdb}
+.transcript article.user p{color:#f3f7f7}
+.transcript article.powers{text-align:left;align-self:stretch}
+.transcript article.powers p{color:#d2dadd}
+.transcript article.status{color:#8c979d;text-align:right;align-self:flex-end;font-size:13px}
+.transcript article.status p{font-size:13px;color:#999}
+@media(max-width:1150px){.stage.has-chat .scene{width:calc(100% - min(33vw,340px) - 10px);justify-self:start}.stage.has-chat .scene canvas{width:min(100%,77dvh,740px)}.transcript{width:min(33vw,340px);right:0}}
+@media(max-width:700px){.stage.has-chat .scene{width:calc(100% - 41vw - 8px)}.transcript{width:41vw;padding:18px 2px 10px 5px;gap:12px}.transcript article,.transcript article p{font-size:14px}.transcript article .who{font-size:11px}}
+
+/* A modest non-WebGL fallback also replaces the entire blob with two lips. */
+.fallback[data-shape="mouth"]{position:relative;width:min(58vw,54dvh,420px);aspect-ratio:2.5;background:none;box-shadow:none;border-radius:0;animation:none;transform:scaleX(var(--mouth-width, .9))}
+.fallback[data-shape="mouth"]:before,.fallback[data-shape="mouth"]:after{content:"";position:absolute;left:0;right:0;height:38%;border-radius:50%;background:radial-gradient(ellipse at 37% 18%,#d7f3f5 0%,#4d8394 23%,#10222d 52%,#76a9b7 84%,#273e49 100%);box-shadow:inset 0 1px 5px #e6f6f7aa}
+.fallback[data-shape="mouth"]:before{bottom:calc(50% + var(--mouth-open,.12)*40%);border-radius:46% 46% 18% 18% / 94% 94% 22% 22%}
+.fallback[data-shape="mouth"]:after{top:calc(50% + var(--mouth-open,.12)*40%);border-radius:18% 18% 50% 50% / 22% 22% 94% 94%}
+
+/* The live terminal is a compact window on the left, separate from the conversation. */
+.terminal-window{position:absolute;left:clamp(4px,2vw,28px);top:clamp(16px,5vh,54px);width:min(24vw,292px);height:clamp(145px,29vh,260px);z-index:4;display:grid;grid-template-rows:38px minmax(0,1fr);overflow:hidden;background:#080a0b;border:1px solid #30383c;border-radius:12px;box-shadow:0 8px 34px #000c}
+.terminal-window header{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #252c2e;background:#0e1214;font-size:12px;font-weight:650;color:#d3dce0}
+.terminal-icon{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a3b4ba;font-size:15px}
+.terminal-state{margin-left:auto;color:#89969c;font-size:10px;letter-spacing:.08em}
+.terminal-state[data-running="true"]{color:#72dfb3}
+.terminal-state[data-running="true"]:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#72dfb3;margin-right:5px;vertical-align:1px}
+.terminal-lines{min-height:0;overflow:auto;padding:12px 12px 14px;scrollbar-width:thin;scrollbar-color:#354045 #090b0c;overscroll-behavior:contain;text-align:left}
+.terminal-lines pre{font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#b6c6ca;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.terminal-lines .command{color:#8ee9bf;margin-top:7px;font-weight:600}
+.terminal-lines .stderr{color:#f2a5a5}.terminal-lines .result{color:#8bafc2;margin:6px 0 2px}.terminal-lines .summary{color:#a8b9bf}
+
+@media(max-width:1150px){.terminal-window{width:min(24vw,292px);left:0}.stage.has-terminal .scene{width:calc(100% - min(24vw,292px) - min(33vw,340px) - 20px);margin-left:calc(min(24vw,292px) + 10px);justify-self:start}.stage.has-terminal .scene canvas{width:min(100%,77dvh,740px)}}
+@media(max-width:700px){.terminal-window{width:30vw}.stage.has-terminal .transcript{width:35vw}.stage.has-terminal .scene{width:calc(35vw - 16px);margin-left:calc(30vw + 8px)}.terminal-window header{padding:0 7px;gap:4px}.terminal-lines{padding:8px 6px}.terminal-lines pre{font-size:10px}}
+.terminal-lines .work{color:#8fbbc8;margin-top:7px}
+
+/* Browser-only visual representation of the independent native work panel. */
+.work-window{top:calc(clamp(16px,5vh,54px) + clamp(145px,29vh,260px) + 16px);height:clamp(145px,27vh,242px)}
+.stage:not(.has-terminal) .work-window{top:clamp(16px,5vh,54px)}
+@media(max-width:1150px){.stage.has-work:not(.has-terminal) .scene{width:calc(100% - min(24vw,292px) - min(33vw,340px) - 20px);margin-left:calc(min(24vw,292px) + 10px);justify-self:start}.stage.has-work:not(.has-terminal) .scene canvas{width:min(100%,77dvh,740px)}}
+@media(max-height:500px){.work-window{height:clamp(100px,24vh,160px)}}
+
+/* GPU-unavailable fallback only: simplified silhouettes, not the 3D render. */
+.fallback[data-shape="19"]{border-radius:50%;background:radial-gradient(circle,#83b1c5 0 24%,#000 25% 28%,transparent 29%),conic-gradient(from 10deg,#8aaebd 0 30%,#000 31% 32%,#497487 33% 63%,#000 64% 65%,#b4d3dd 66% 99%,#000 100%);animation:none}
+.fallback[data-shape="20"],.fallback[data-shape="24"]{aspect-ratio:1.6;border-radius:11%;animation:none;border:12px solid #8ebdc88f;background:#07141a;box-shadow:inset 0 6px 12px #bfdbe655}
+.fallback[data-shape="21"]{aspect-ratio:1.35;clip-path:polygon(0 15%,38% 15%,45% 3%,88% 3%,100% 20%,100% 95%,0 95%);border-radius:7%;animation:none}
+.fallback[data-shape="22"],.fallback[data-shape="23"],.fallback[data-shape="29"]{aspect-ratio:.72;border-radius:12%;animation:none}
+.fallback[data-shape="25"],.fallback[data-shape="26"],.fallback[data-shape="28"]{border-radius:18%;animation:none;aspect-ratio:1.25}
+.fallback[data-shape="27"]{clip-path:polygon(16% 68%,40% 68%,40% 10%,88% 10%,88% 23%,55% 23%,55% 87%,16% 87%);animation:none;border-radius:12%}
+
+/* The water body withdraws as the native app takes foreground. The OS owns
+   the real window; no image or imitation of a live app is displayed here. */
+.scene canvas,.scene .fallback{transition:opacity .26s ease,scale .26s ease}
+.handoff-out .scene canvas,.handoff-out .scene .fallback{opacity:0;scale:.84;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.scene canvas,.scene .fallback{transition:none}}
+
+#live-browser{width:100%;max-height:100%;height:auto;object-fit:contain;border:1px solid #29323a;border-radius:12px;align-self:center;background:#111}
+.stage.browser-live .scene{width:calc(100% - min(29vw,355px) - 20px);justify-self:start;padding:12px;overflow:hidden}
+.stage.browser-live .scene canvas,.stage.browser-live .scene .fallback{display:none}
+.stage.browser-live.has-terminal .scene,.stage.browser-live.has-work .scene{width:calc(100% - min(24vw,292px) - min(29vw,355px) - 20px);margin-left:calc(min(24vw,292px) + 10px)}
+
+.stage.browser-live .scene #liquid-mesh{display:none}.handoff-out .scene #liquid-mesh{opacity:0;scale:.84;pointer-events:none}
+
+/* Powers stays docked directly above the composer until a real reply or
+   explicit visual transformation is ready. Centering is a position change,
+   not a replacement canvas or a jump between independently rendered bodies. */
+.stage .scene{position:relative}
+.stage .scene canvas,.stage .scene .fallback{
+ position:absolute;left:50%;top:50%;
+ transform:translate(-50%,-50%) scale(1);
+ transform-origin:center center;
+ transition:top 650ms cubic-bezier(.24,.75,.25,1),transform 650ms cubic-bezier(.24,.75,.25,1),opacity 260ms ease;
+}
+.stage.particle-docked .scene canvas,.stage.particle-docked .scene .fallback{
+ top:calc(100% - 137px);transform:translate(-50%,-50%) scale(.97);
+}
+.stage.handoff-out .scene canvas,.stage.handoff-out .scene .fallback{opacity:0;pointer-events:none}
+.fallback[data-shape="6"]{border-radius:12%;background:linear-gradient(135deg,#7198c04d,#5b39af66,#31556c55);box-shadow:inset 0 0 10px #c0caff55;animation:none}
+@media(max-width:700px){.stage.particle-docked .scene canvas,.stage.particle-docked .scene .fallback{top:calc(100% - 92px);transform:translate(-50%,-50%) scale(.96)}}
+@media(max-height:420px){.stage.particle-docked .scene canvas,.stage.particle-docked .scene .fallback{top:calc(100% - 65px);transform:translate(-50%,-50%) scale(.58)}}
+@media(prefers-reduced-motion:reduce){.stage .scene canvas,.stage .scene .fallback{transition:none}}
+
+/* The dock aligns with the composer even when the transcript is visible. */
+.stage.particle-docked .scene{width:100%;margin-left:0;justify-self:center}
+@media(max-width:1150px){.stage.particle-docked .transcript{bottom:220px}.stage.particle-docked .scene canvas{width:min(94vw,77dvh,740px)}}
+@media(max-width:700px){.stage.particle-docked .transcript{bottom:155px}}
+
+/* Conversation is an independent translucent overlay, not a layout column.
+   The full-screen transparent particle canvas paints ABOVE the messages by
+   default. Its invisible pixels never cover the words or block scrolling. */
+.stage:not(.browser-live) .scene,
+.stage.has-chat:not(.browser-live) .scene,
+.stage.has-terminal:not(.browser-live) .scene,
+.stage.has-work:not(.browser-live) .scene,
+.stage.has-work:not(.has-terminal):not(.browser-live) .scene{
+ width:100%;height:100%;margin-left:0;justify-self:center;padding:0;z-index:1;pointer-events:none
+}
+.stage:not(.browser-live) .scene canvas{width:min(94vw,77dvh,740px);pointer-events:none}
+.stage .transcript{background:transparent;z-index:3;pointer-events:auto;touch-action:pan-y}
+.stage.body-front:not(.browser-live) .scene{z-index:3}
+.stage.body-front .transcript{z-index:2}
+.transcript article{background:transparent;text-shadow:0 1px 4px #000,0 0 10px #000}
+.transcript article p{user-select:text;cursor:text}
+.stage .terminal-window{z-index:4}
+.stage.browser-live .scene{pointer-events:auto}
+@media(max-width:700px){.stage .transcript{width:min(43vw,320px);padding-right:7px}.stage:not(.browser-live) .scene canvas{width:min(94vw,77dvh,740px)}}
+/* One transparent full-stage canvas. Individual particle lifts happen in the
+   vertex shader, so the dock is never translated upward as a single block. */
+.stage:not(.browser-live) #liquid-mesh,.stage.particle-docked:not(.browser-live) #liquid-mesh{
+ position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;
+ aspect-ratio:auto;transform:none;scale:1;object-fit:fill;transition:opacity 260ms ease;
+}
+/* The actual browser image is displayed only for a real verified runtime
+   frame. Its fade is a visual handoff, never an app-shaped simulation. */
+.stage.browser-live #live-browser{animation:verified-view-in 260ms ease-out both}
+@keyframes verified-view-in{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.stage.browser-live #live-browser{animation:none}}
+.fallback[data-shape="32"]{border-radius:0;clip-path:polygon(40% 0,60% 0,62% 13%,72% 18%,84% 10%,98% 26%,89% 36%,93% 42%,100% 43%,100% 59%,87% 62%,82% 71%,91% 83%,76% 97%,64% 87%,58% 100%,42% 100%,39% 87%,30% 82%,18% 92%,4% 78%,12% 64%,0 59%,0 41%,13% 38%,18% 28%,9% 16%,24% 3%,36% 12%);background:radial-gradient(circle,transparent 0 24%,#67c9d9 26% 58%,#1f4e6a 71%);animation:none}
+/* Accessible GPU-unavailable wordmark fallback; WebGL uses thousands of real
+   particle positions derived from the NOVA glyphs instead of a text label. */
+.fallback[data-shape="33"]{width:min(86vw,540px);aspect-ratio:3.2;border-radius:0;background:none;box-shadow:none;animation:none;display:grid;place-items:center}
+.fallback[data-shape="33"]::before{content:"NOVA";font:800 clamp(56px,12vw,138px)/1 system-ui,sans-serif;letter-spacing:.09em;background:linear-gradient(90deg,#61d7ff,#bd73ff,#ffc56e);background-clip:text;-webkit-background-clip:text;color:transparent}
