@@ -1,15 +1,23 @@
 {
   "name": "powers-liquid-electron",
   "version": "2.13.0",
+  "private": true,
   "type": "module",
   "main": "src/main.mjs",
-  "description": "Electron desktop body for the existing Nova Powers CLI",
-  "scripts": {
-    "build:web": "node build-web.mjs build/web",
-    "verify:layout": "node --check src/main.mjs && node --check src/embedded-powers.mjs",
-    "package:darwin-x64": "npm run build:web && echo 'ERROR: Electron packager dependency is not yet pinned; refusing to claim a package build.' >&2 && exit 1"
-  },
+  "description": "NOVA Powers standalone desktop",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build:web": "node tools/rebuild-approved-web.mjs",
+    "verify:layout": "node tools/verify-package-inputs.mjs",
+    "package:darwin-x64": "node tools/package-darwin-x64.mjs",
+    "test:packaging": "node --test tools/package-contract.test.mjs",
+    "prepare:approved-renderer": "node tools/prepare-approved-renderer.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2"
   }
 }
