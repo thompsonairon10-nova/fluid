@@ -225,6 +225,7 @@ export class NarrationSession {
     this.lastThought = '';
     this.turnId = this.nextId('turn');
     this.turnEnabled = this.enabled && enabled;
+    this.lookupAnnounced = false;
     this.current = null;
     if (!this.turnEnabled) return;
     this.push({
@@ -242,7 +243,20 @@ export class NarrationSession {
   }
 
   onStep(step) {
-    if (!this.turnEnabled) return;
+    if (!this.turnEnabled) {
+      if (!this.enabled || this.lookupAnnounced || step?.type !== 'action') return;
+      if (/\b(?:open|launch|click|navigate|close|quit)\b/i.test(this.request)) return;
+      const phone = /\b(?:adb|android|phone)\b/i.test(this.request) &&
+        /\b(?:look up|check|find|model|version|what|which|battery)\b/i.test(this.request) &&
+        /^(?:adb_action|phone_debug|phone_link|droid_phone|phone_workshop|run_command|computer|list_devices)$/.test(step.tool);
+      const web = /^(?:search_web|web_fetch|search_resources|weather|fetch_url)$/.test(step.tool);
+      const search = /\b(?:look up|search|find out|weather)\b/i.test(this.request) &&
+        /^(?:jarvis|browser|run_command|computer|search_files|grep|glob)$/.test(step.tool);
+      if (!phone && !web && !search) return;
+      this.lookupAnnounced = true;
+      this.emit({type:'lookup-start', speak: phone ? 'Let me check your phone.' : 'Let me look that up.'});
+      return;
+    }
     if (!step || typeof step !== 'object') return;
     // Internal model reasoning is never shown or spoken. Only real actions,
     // tool output, results, failures, and recovery updates are user-facing.

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-E3U74nGnb63xljy1+Dpev9AlfiEBlYg8OFffylIU0j0='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fsPiPBYtAHHkVSZ38DEoBOww5ji3ZVmWDVWHnnzs6w4='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2492,6 +2492,23 @@ const modelsUI=(()=>{
 
 // NOVA_LIVE_NARRATION_ENGINE_V1: behavior bridge only. The approved 3D renderer and layout remain unchanged.
 const narrationSpeechQueue=[];let narrationSpeechDraining=false;
+let lookupSpeech=null;
+function startLookup(event){
+ if(muted||lookupSpeech)return;
+ showStatus(event.speak);
+ const done=speakReply(event.speak);
+ lookupSpeech={done,id:seq};
+}
+async function speakAnswer(text){
+ const pending=lookupSpeech;
+ if(pending){
+   await pending.done;
+   if(lookupSpeech!==pending)return;
+   lookupSpeech=null;
+   if(seq!==pending.id||muted)return;
+ }
+ return speakReply(text);
+}
 function narrationPlainText(value){return String(value??'').normalize('NFKC').replace(/\`\`\`[\s\S]*?\`\`\`/g,' ').replace(/\`([^\`]*)\`/g,'$1').replace(/https?:\/\/\S+/gi,' web link ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[^\p{L}\p{N}\s.,!?']/gu,' ').replace(/\s+/g,' ').trim().slice(0,900)}
 async function drainNarrationSpeech(){if(narrationSpeechDraining)return;narrationSpeechDraining=true;try{while(narrationSpeechQueue.length&&!muted){await speakReply(narrationSpeechQueue.shift())}}finally{narrationSpeechDraining=false}}
 function speakNarration(text){const clean=narrationPlainText(text);if(clean&&!muted){narrationSpeechQueue.push(clean);void drainNarrationSpeech()}}
@@ -2502,6 +2519,9 @@ function showNarration(event){
 }
 
 window.powersNativeEvent=(event)=>{
+ if(event?.type==='lookup-start'){startLookup(event);return}
+ if(event?.type==='state'||event?.type==='failure'){if(lookupSpeech&&lookupSpeech.id===seq)silence();lookupSpeech=null;}
+
  if(event.type==='live-line'){if(mirror){transcript.push(event.who,'Live · '+event.text);syncTranscript()}return}
  if(event.type==='live-end'){mirror=false;checkMic();showStatus('Local listener disconnected.');return}
 
@@ -2562,7 +2582,7 @@ window.powersNativeEvent=(event)=>{
     try{simulated.geometryShape(event.text);heldForm=30;holdMouth=false;manualDisplay=true;reset();showStatus('Powers supplied particle geometry: '+name+'.');}
     catch{try{simulated.textShape(name);heldForm=30;holdMouth=false;manualDisplay=true;reset();}catch{}showStatus('Powers did not return valid object geometry; showing the name as particle text.');}
     break;}
-   if(typeof event.text==='string'){transcript.final(event.text);syncTranscript();received='';pendingText='';reset();if(!launchActive&&nativeHandoffState!=='live')speakReply(event.text);feedback.textContent='Powers returned a real reply.';if(event.unverified)showStatus('Powers returned text without a tool result. No action was verified.');}
+   if(typeof event.text==='string'){transcript.final(event.text);syncTranscript();received='';pendingText='';reset();if(!launchActive&&nativeHandoffState!=='live')speakAnswer(event.text);feedback.textContent='Powers returned a real reply.';if(event.unverified)showStatus('Powers returned text without a tool result. No action was verified.');}
    break;
   case 'failure':
    if(visualRequest){visualRequest=null;}
