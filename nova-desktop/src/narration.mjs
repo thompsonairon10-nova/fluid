@@ -21,7 +21,13 @@ export function defaultLiveNarration(saved) {
 }
 
 export function isWorkNarrationRequest(text, route = '') {
-  return route === 'build' || /\b(?:build|code|coding|debug|debugging|fix|repair|test|verify|compile)\b/i.test(String(text ?? ''));
+  const value = String(text ?? '').trim();
+  // Opening apps/files and general computer control stay quiet, even when the
+  // request contains a work word. Narration is for the actual build/debug loop.
+  if (/^(?:please\s+)?(?:open|launch|show|close|quit)\b/i.test(value) ||
+      /\b(?:use|control|click|type|navigate|browse)\s+(?:the\s+)?(?:computer|desktop|browser|app|window|file|folder)\b/i.test(value) ||
+      /\b(?:computer|desktop)\s+(?:control|use|task)\b/i.test(value)) return false;
+  return route === 'build' || /\b(?:build|code|coding|debug|debugging|fix|repair|test|verify|compile)\b/i.test(value);
 }
 
 function clip(value, max) {

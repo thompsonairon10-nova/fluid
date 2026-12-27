@@ -17,6 +17,9 @@ test('narration is limited to build, coding, and debugging work', () => {
   assert.equal(isWorkNarrationRequest('tell me a joke'), false);
   assert.equal(isWorkNarrationRequest('build a page'), true);
   assert.equal(isWorkNarrationRequest('debug the failed test'), true);
+  assert.equal(isWorkNarrationRequest('open the browser'), false);
+  assert.equal(isWorkNarrationRequest('use the computer to open Settings'), false);
+  assert.equal(isWorkNarrationRequest('launch the app and debug it'), false);
 });
 
 test('narration emits confirmed action, streamed log, and result', () => {
