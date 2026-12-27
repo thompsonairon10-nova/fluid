@@ -23,6 +23,9 @@ globalThis.__novaDesktopStream = ({ channel, text }) => {
   client?.narration?.onStream({ channel, text });
   send({ op: 'event', event: { type: 'terminal-output', channel: channel === 'stderr' ? 'stderr' : 'stdout', text: String(text).slice(0, 20000) } });
 };
+globalThis.__novaDesktopBackgroundNarration = event => {
+  try { send({ op: 'event', event }); } catch { }
+};
 
 client = new EmbeddedPowers({
   emit: event => send({ op: 'event', event }),

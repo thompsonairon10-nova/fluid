@@ -3733,6 +3733,30 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
 // cannot spawn). Steps log prefixed [bg <id>]; finish/fail notify
 // in the terminal immediately.
 const bgJobs = new Map();
+function backgroundNarration(job, fields = {}) {
+  try {
+    const emit = globalThis.__novaDesktopBackgroundNarration;
+    if (typeof emit !== 'function') return;
+    emit({
+      type: fields.update === false ? 'narration' : 'narration-update',
+      id: `background-${job.id}`,
+      seq: Date.now(),
+      status: fields.status || job.status || 'running',
+      doing: fields.doing || `Working on background task ${job.id}.`,
+      why: fields.why || 'The task is continuing without blocking the conversation.',
+      using: fields.using || 'Nova Powers background worker',
+      progress: fields.progress || job.phase || 'Running.',
+      result: fields.result || '',
+      next: fields.next || 'Continue the background task and report the next verified step.',
+      error: fields.error || '',
+      confirmed: fields.confirmed !== false,
+      assumption: false,
+      log: fields.log || '',
+      logSummary: fields.logSummary || '',
+      speak: fields.speak || '',
+    });
+  } catch { }
+}
 function checkpointBackground(job) {
   const task = safeCheckpointTask(job.task);
   const record = {
@@ -3758,6 +3782,14 @@ function launchBackground(job, { localOnly, recovery = false } = {}) {
   job.status = 'running'; job.controller = new AbortController();
   job.phase = recovery ? 'recovering' : 'queued';
   bgJobs.set(job.id, job); checkpointBackground(job);
+  backgroundNarration(job, {
+    update: false,
+    doing: recovery ? 'Resuming the background task.' : 'Starting the background task.',
+    why: recovery ? 'The saved checkpoint is being rechecked.' : 'The task was sent to the background so the conversation can continue.',
+    progress: recovery ? 'Recovery started.' : 'Background worker started.',
+    next: 'Inspect the task and report the first verified step.',
+    speak: recovery ? 'I am resuming the background task.' : 'I started the background task and will report its progress.',
+  });
   (async () => {
     try {
       const context = recovery
@@ -3770,15 +3802,53 @@ function launchBackground(job, { localOnly, recovery = false } = {}) {
           job.lastTool = String(act.tool || '');
           job.readOnly = job.readOnly && isRecoveryRead(job.lastTool);
           job.phase = 'before-tool'; checkpointBackground(job);
+          backgroundNarration(job, {
+            doing: `Running ${job.lastTool || 'the next background action'}.`,
+            using: job.lastTool || 'Nova Powers background worker',
+            progress: 'The action is running.',
+            next: 'Read the real result, then choose the next verified action.',
+            speak: `Running ${job.lastTool || 'the next background action'}.`,
+          });
         },
         onToolResult: async (act, out) => {
           job.phase = out?.ok === false ? 'tool-failed' : 'tool-returned'; checkpointBackground(job);
+          backgroundNarration(job, {
+            doing: `${String(act?.tool || job.lastTool || 'Background action')} returned.`,
+            using: String(act?.tool || job.lastTool || 'Nova Powers background worker'),
+            progress: out?.ok === false ? 'The action failed; recovery is being considered.' : 'The action completed and its result was checked.',
+            result: out?.ok === false ? '' : 'Verified result received.',
+            error: out?.ok === false ? String(out?.error || 'The action failed.').slice(0, 400) : '',
+            next: out?.ok === false ? 'Choose a safe alternative or report the exact blocker.' : 'Continue with the next required action.',
+            speak: out?.ok === false ? `${String(act?.tool || job.lastTool || 'The background action')} failed. I am checking the next safe step.` : `${String(act?.tool || job.lastTool || 'The background action')} finished.`,
+          });
         },
-        onStep: async () => { }
+        onStep: async step => {
+          if (step?.type === 'thinking' && step.text) backgroundNarration(job, {
+            doing: 'Reviewing the next background step.',
+            progress: String(step.text).slice(0, 280),
+            next: 'Turn the plan into a real verified action.',
+          });
+        }
       });
       job.status = 'done'; job.phase = 'finished'; job.result = String(out || '').slice(0, 12000);
+      backgroundNarration(job, {
+        status: 'completed',
+        doing: 'Finished the background task.',
+        progress: 'The task reached a terminal result.',
+        result: 'Background result received.',
+        next: 'Review the completed result in the conversation.',
+        speak: 'The background task finished. I am reporting the result now.',
+      });
     } catch (e) {
       job.status = 'failed'; job.phase = 'failed'; job.error = String(e?.message || e);
+      backgroundNarration(job, {
+        status: 'failed',
+        doing: 'The background task failed.',
+        progress: 'The failure was recorded.',
+        error: job.error,
+        next: 'Try a safe recovery or report the exact blocker.',
+        speak: 'The background task hit an error. I recorded the blocker.',
+      });
     } finally { checkpointBackground(job); if (recovery) releaseRecovery(job.id); }
   })();
 }
