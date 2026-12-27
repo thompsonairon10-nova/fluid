@@ -229,8 +229,11 @@ export class NarrationSession {
 
   onStep(step) {
     if (!step || typeof step !== 'object') return;
+    // Internal model reasoning is never shown or spoken. Only real actions,
+    // tool output, results, failures, and recovery updates are user-facing.
+    if (step.type === 'thought' || (step.type === 'phase' && step.phase === 'thinking')) return;
     if (step.type === 'phase') {
-      const text = clip(step.text || (step.phase === 'thinking' ? 'Thinking about the next step.' : step.phase), 220);
+      const text = clip(step.text || step.phase, 220);
       if (this.current && this.current.status === 'running' && this.current.tool) {
         this.update(this.current, { progress: text, next: this.current.next || 'Finish the current tool, then continue.' });
         return;
@@ -240,25 +243,10 @@ export class NarrationSession {
         doing: text,
         why: this.whyForStep(),
         using: 'Powers runtime',
-        progress: step.phase === 'thinking' ? `Round ${step.round || 1}: thinking.` : text,
+        progress: text,
         next: 'Run a real tool if the request needs one, otherwise answer.',
         confirmed: false,
         speak: text,
-      });
-      return;
-    }
-    if (step.type === 'thought' && step.text) {
-      this.lastThought = clip(String(step.text).replace(/\s+/g, ' ').trim(), 220);
-      this.push({
-        status: 'running',
-        doing: 'Considering the next action.',
-        why: this.lastThought,
-        using: 'model reasoning',
-        progress: 'A reason was stated. No tool has confirmed a result yet.',
-        next: 'Run the tool named in the next action, if one is required.',
-        confirmed: false,
-        assumption: true,
-        speak: this.lastThought,
       });
       return;
     }

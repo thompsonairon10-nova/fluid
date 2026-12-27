@@ -28,6 +28,16 @@ test('narration emits confirmed action, streamed log, and result', () => {
   assert.ok(saved.length > 0);
 });
 
+test('internal thinking is not shown or spoken', () => {
+  const events = [];
+  const session = new NarrationSession({ emit: event => events.push(event) });
+  session.startTurn('build a page');
+  const before = events.length;
+  session.onStep({ type: 'phase', phase: 'thinking', round: 1, text: 'Thinking…' });
+  session.onStep({ type: 'thought', text: 'Choose the next tool.' });
+  assert.equal(events.length, before);
+});
+
 test('narration preserves failure, cancellation, and next-step guidance', () => {
   const events = [];
   const session = new NarrationSession({ emit: event => events.push(event) });
