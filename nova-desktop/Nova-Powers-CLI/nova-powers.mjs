@@ -103,7 +103,7 @@ import { renderSearchItems } from './nova-search-results.mjs';
 import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runAutomaticWorkaround } from './nova-auto-recovery.mjs';
-import { createIsolatedWorkspace, discardIsolatedWorkspace, promoteIsolatedWorkspace, shouldIsolateTask } from './nova-isolated-workspace.mjs';
+import { createIsolatedWorkspace, discardIsolatedWorkspace, mapActionToIsolatedWorkspace, promoteIsolatedWorkspace, retainIsolatedWorkspace, shouldIsolateTask } from './nova-isolated-workspace.mjs';
 
 const STORE = process.env.NOVA_STORE || join(homedir(), '.nova-cli');
 
@@ -3869,8 +3869,8 @@ async function runSisterRequestInner(input, opts = {}) {
     try { process.chdir(originalCwd); } catch {}
   }
   if (!callOpts._isolatedVerified) {
-    discardIsolatedWorkspace(isolate);
-    return `${result || 'Task stopped.'} No changes were copied to the real project because the isolated workspace did not have a passing verification result.`;
+    const kept = retainIsolatedWorkspace(isolate, 'Task ended without a passing verification result.');
+    return `${result || 'Task stopped.'} No changes were copied to the real project because the isolated workspace did not have a passing verification result.${kept.ok ? ` The failed workspace was kept at ${kept.path} for recovery.` : ''}`;
   }
   const promoted = promoteIsolatedWorkspace(isolate);
   if (!promoted.ok) {
@@ -3988,6 +3988,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
   let automaticRecoveryTriggered = false;
   let lastMutatingAction = 0;
   let lastVerifiedAction = 0;
+  let verificationSeen = false;
   // Failed verification receipts are preserved until the SAME check is re-run
   // green: no later successful tool call (read-only, another command, anything)
   // may hide a failed test. key -> action number of the latest failure.
@@ -4284,7 +4285,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
         autoCollective = null;
       }
       if (isolatedWorkspace?.enabled) {
-        opts._isolatedVerified = actionsRun > 0 && failedChecks.size === 0 && (lastMutatingAction === 0 || lastVerifiedAction >= lastMutatingAction);
+        opts._isolatedVerified = actionsRun > 0 && verificationSeen && failedChecks.size === 0 && (lastMutatingAction === 0 || lastVerifiedAction >= lastMutatingAction);
       }
       conversation.push({ role: 'assistant', content: reply });
       if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch { }
@@ -4312,6 +4313,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
     const parallelReadTools = new Set(['read_file', 'list_skills', 'load_skill', 'list_dir', 'search_files', 'verify_syntax', 'audit_code']);
     const outputLimit = localMode ? 6000 : 8000;
     const execOne = async act => {
+      if (isolatedWorkspace?.enabled) act = mapActionToIsolatedWorkspace(act, isolatedWorkspace);
       if (readOnlyRecovery && !isRecoveryRead(act.tool))
         return { act, out: { ok: false, error: 'Recovery permits read-only inspection only.' } };
       const recoveryGate = checkRecoveryAttempt(recovery, act);
@@ -4356,9 +4358,13 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
           const failed = !neutralCheck && (out?.ok === false || out?.verified === false || out?.timedOut === true || out?.cancelled === true || Number(out?.exitCode) > 0);
           if (failed) failedChecks.set(ck, actionNumber);
           else if (!neutralCheck) failedChecks.delete(ck);
-          if (!failed && !neutralCheck && failedChecks.size === 0) lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
+          if (!failed && !neutralCheck && out?.ok === true) {
+            verificationSeen = true;
+            if (failedChecks.size === 0) lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
+          }
         } else if ((act.tool === 'run_command' || act.tool === 'computer') && isCheckCommand(act.cmd || act.command || '')
           && out?.ok === true && out?.timedOut !== true && out?.cancelled !== true && !(Number(out?.exitCode) > 0)) {
+          verificationSeen = true;
           lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
         } else if (!readOnlyTools.has(act.tool)
           && !(act.tool === 'git' && /\b(status|log|diff|show)\b/i.test((act.args || []).join(' ')))

@@ -30,6 +30,28 @@ export function createIsolatedWorkspace(root = process.cwd()) {
   return { enabled: true, root: repositoryRoot, sandbox: dir, baseline, id: randomUUID(), promoted: false };
 }
 
+const PROJECT_FIELDS = ['cwd', 'path', 'file', 'sourcePath', 'dir', 'project', 'dest'];
+const PROJECT_TOOLS = new Set(['run_command', 'compile', 'compile_all', 'build_project', 'debug_run', 'verify', 'repro', 'write_file', 'edit_file', 'surgical_edit', 'apply_patch', 'read_file', 'list_dir', 'glob', 'search_files', 'git']);
+
+function mapPath(value, state) {
+  if (typeof value !== 'string' || !state?.enabled) return value;
+  const root = path.resolve(state.root);
+  const absolute = path.resolve(value);
+  if (absolute === root) return state.sandbox;
+  if (absolute.startsWith(root + path.sep)) return path.join(state.sandbox, path.relative(root, absolute));
+  return value;
+}
+
+export function mapActionToIsolatedWorkspace(action, state) {
+  if (!state?.enabled || !PROJECT_TOOLS.has(String(action?.tool || ''))) return action;
+  const mapped = { ...action };
+  for (const field of PROJECT_FIELDS) if (field in mapped) mapped[field] = mapPath(mapped[field], state);
+  for (const field of ['cmd', 'command']) {
+    if (typeof mapped[field] === 'string') mapped[field] = mapped[field].split(state.root).join(state.sandbox);
+  }
+  return mapped;
+}
+
 export function promoteIsolatedWorkspace(state) {
   if (!state?.enabled || state.promoted) return { ok: false, error: 'No isolated workspace is ready.' };
   try {
@@ -50,4 +72,20 @@ export function discardIsolatedWorkspace(state) {
   if (!state?.enabled) return;
   try { runGit(['worktree', 'remove', '--force', state.sandbox], state.root); }
   catch { try { fs.rmSync(state.sandbox, { recursive: true, force: true }); } catch {} }
+}
+
+export function retainIsolatedWorkspace(state, reason = 'verification failed') {
+  if (!state?.enabled) return { ok: false, error: 'No isolated workspace is available.' };
+  const base = path.join(os.homedir(), '.nova-cli', 'isolated-failures');
+  const destination = path.join(base, `${Date.now()}-${state.id}`);
+  try {
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+    runGit(['worktree', 'move', state.sandbox, destination], state.root);
+    fs.writeFileSync(path.join(destination, 'NOVA-ISOLATION-FAILURE.json'), JSON.stringify({ reason, baseline: state.baseline, createdAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+    const entries = fs.readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
+    for (const old of entries.slice(0, Math.max(0, entries.length - 5))) {
+      try { runGit(['worktree', 'remove', '--force', path.join(base, old.name)], state.root); } catch {}
+    }
+    return { ok: true, path: destination };
+  } catch (error) { return { ok: false, error: error.message, path: state.sandbox }; }
 }
