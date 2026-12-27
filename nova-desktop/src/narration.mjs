@@ -20,6 +20,10 @@ export function defaultLiveNarration(saved) {
   return saved !== false;
 }
 
+export function isWorkNarrationRequest(text, route = '') {
+  return route === 'build' || /\b(?:build|code|coding|debug|debugging|fix|repair|test|verify|compile)\b/i.test(String(text ?? ''));
+}
+
 function clip(value, max) {
   return safeText(value, max);
 }
@@ -84,6 +88,7 @@ export class NarrationSession {
     this.turnId = '';
     this.persistTimer = null;
     this.pendingSnapshot = null;
+    this.turnEnabled = true;
   }
 
   setEnabled(enabled) {
@@ -209,10 +214,11 @@ export class NarrationSession {
     return 'No separate reason was stated for this step.';
   }
 
-  startTurn(request) {
+  startTurn(request, { enabled = true } = {}) {
     this.request = clip(request, 400);
     this.lastThought = '';
     this.turnId = this.nextId('turn');
+    this.turnEnabled = this.enabled && enabled;
     this.push({
       id: this.turnId,
       status: 'running',
@@ -228,6 +234,7 @@ export class NarrationSession {
   }
 
   onStep(step) {
+    if (!this.turnEnabled) return;
     if (!step || typeof step !== 'object') return;
     // Internal model reasoning is never shown or spoken. Only real actions,
     // tool output, results, failures, and recovery updates are user-facing.
@@ -314,6 +321,7 @@ export class NarrationSession {
   }
 
   onStream({ channel, text } = {}) {
+    if (!this.turnEnabled) return;
     if (!text) return;
     const chunk = clip(text, 4000);
     if (!chunk) return;
@@ -342,6 +350,7 @@ export class NarrationSession {
   }
 
   finishTurn({ cancelled = false, error = '', answer = '' } = {}) {
+    if (!this.turnEnabled) return;
     if (this.current && this.current.status === 'running') {
       this.update(this.current, {
         status: cancelled ? 'cancelled' : error ? 'failed' : 'completed',

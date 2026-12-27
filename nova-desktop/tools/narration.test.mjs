@@ -3,13 +3,20 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NarrationSession, narrationSettingIntent } from '../src/narration.mjs';
+import { NarrationSession, isWorkNarrationRequest, narrationSettingIntent } from '../src/narration.mjs';
 import { saveSession } from '../src/session-store.mjs';
 
 test('narration settings parse on and off commands', () => {
   assert.equal(narrationSettingIntent('turn live narration on'), true);
   assert.equal(narrationSettingIntent('narration off.'), false);
   assert.equal(narrationSettingIntent('build a page'), null);
+});
+
+test('narration is limited to build, coding, and debugging work', () => {
+  assert.equal(isWorkNarrationRequest('what is the weather'), false);
+  assert.equal(isWorkNarrationRequest('tell me a joke'), false);
+  assert.equal(isWorkNarrationRequest('build a page'), true);
+  assert.equal(isWorkNarrationRequest('debug the failed test'), true);
 });
 
 test('narration emits confirmed action, streamed log, and result', () => {

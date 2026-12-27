@@ -5,7 +5,7 @@ import {launchGui} from './nova-gui-app.mjs';
 import { randomUUID } from 'node:crypto';
 import { launchIntent, realAppPrompt } from '../Resources/launch.js';
 import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
-import { NarrationSession, narrationSettingIntent } from './narration.mjs';
+import { NarrationSession, isWorkNarrationRequest, narrationSettingIntent } from './narration.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
@@ -82,12 +82,12 @@ export class EmbeddedPowers {
     }
     const ac = new AbortController();
     this.active = ac;
-    this.narration.startTurn(text);
+    const route = commandRoute(text);
+    this.narration.startTurn(text, { enabled: isWorkNarrationRequest(text, route) });
     this.emit({ type: 'state', message: 'Powers is working…' });
     const receipts = new Receipts();
     let completed = false;
     try {
-   const route=commandRoute(text);
    if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
    const target=launchIntent(text);
    if(target){
