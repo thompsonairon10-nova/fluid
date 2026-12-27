@@ -35,6 +35,7 @@ test('Mac browser URLs use LaunchServices, reject credentials, and respect owner
  const opened=await openMacUrl('https://example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:false}),async()=>({ok:true,path:'/Applications/Firefox.app'}));
  assert.equal(opened.ok,true);assert.equal(opened.url,'https://example.com/');
  assert.deepEqual(calls[0].slice(0,2),['/usr/bin/open',['-a','/Applications/Firefox.app','https://example.com/']]);
+ assert.equal(calls.length,1,'opening a Mac browser URL must not dispatch a second action to the phone');
  const rejected=await openMacUrl('https://user:pass@example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:false}));
  assert.equal(rejected.ok,false);assert.equal(calls.length,1);
  const paused=await openMacUrl('https://example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:true}));

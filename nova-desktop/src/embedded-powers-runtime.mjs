@@ -1,6 +1,6 @@
 import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
 import {commandRoute,shapeCommand} from '../Resources/shapes.js';
-import {launchGui} from './nova-gui-app.mjs';
+import {launchGui,openMacUrl} from './nova-gui-app.mjs';
 // Powers runtime used by the isolated desktop worker process.
 import { randomUUID } from 'node:crypto';
 import { appOpenIntent, launchIntent, realAppPrompt, urlOpenIntent } from '../Resources/launch.js';
@@ -9,17 +9,15 @@ import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
 let runConversation = null;
-let runPowersAction = null;
 let loadError = '';
 
 async function loadPowers() {
   if (runSisterRequest) return runSisterRequest;
   try {
     const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function' || typeof mod.executeAction !== 'function') throw Error('Powers source did not export the task and tool runtime.');
+    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function') throw Error('Powers source did not export the conversation runtime.');
     runSisterRequest = mod.runSisterRequest;
     runConversation = mod.runConversation;
-    runPowersAction = mod.executeAction;
     bindDesktopRuntime(()=>typeof runSisterRequest==='function');
     try {
       const tools = await import('../Nova-Powers-CLI/nova-tools.mjs');
@@ -88,10 +86,9 @@ export class EmbeddedPowers {
     try {
    if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
    const page=urlOpenIntent(text);
-   if(page){
-    await loadPowers();
+   if(page&&process.platform==='darwin'){
     this.emit({type:'work-start',tool:'computer',detail:page.url});
-    const result=await runPowersAction({tool:'computer',action:'open-url',url:page.url},async()=>'',false,ac.signal);
+    const result=await openMacUrl(page.url,ac.signal);
     this.emit({type:'work-result',tool:'computer',ok:result?.ok===true});
     if(result?.ok!==true)throw Error(result?.error||'The computer tool did not confirm opening the browser page.');
     return;
