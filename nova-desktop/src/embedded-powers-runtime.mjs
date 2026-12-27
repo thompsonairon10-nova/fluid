@@ -3,7 +3,7 @@ import {commandRoute,shapeCommand} from '../Resources/shapes.js';
 import {launchGui} from './nova-gui-app.mjs';
 // Powers runtime used by the isolated desktop worker process.
 import { randomUUID } from 'node:crypto';
-import { launchIntent, realAppPrompt } from '../Resources/launch.js';
+import { appOpenIntent, launchIntent, realAppPrompt } from '../Resources/launch.js';
 import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
@@ -85,7 +85,7 @@ export class EmbeddedPowers {
     let completed = false;
     try {
    if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
-   const target=launchIntent(text);
+   const target=appOpenIntent(text);
    if(target){
     const name=target.name==='web browser'?'browser':target.name;
     this.emit({type:'work-start',tool:'launch_app',detail:name});

@@ -37,6 +37,17 @@ export function launchIntent(text){
  if(!m||!Object.hasOwn(APPS,m[1]))return null;
  return {...APPS[m[1]]};
 }
+export function appOpenIntent(text){
+ const known=launchIntent(text);
+ if(known)return known;
+ const raw=String(text??'').trim().replace(/^(?:hey\s+)?(?:powers|nova)[, ]+/i,'');
+ const match=raw.match(/^(?:(?:please|can you|could you|would you)\s+)*(?:open(?:\s+up)?|pull\s+up|launch)\s+(?:the\s+)?(.+?)(?:\s+please)?[.!?]*$/i);
+ if(!match)return null;
+ const name=match[1].trim().replace(/\s+app$/i,'').trim();
+ if(!name||name.length>240||/[\u0000-\u001f;&|<>`$!]/.test(name)||/^https?:\/\//i.test(name)||/^www\./i.test(name)||/^[^/\s]+\.(?:com|net|org|io|dev|edu|gov|ai|co|uk)(?:\/|$)/i.test(name)||/\b(?:website|web\s+site|url|link)\b/i.test(name))return null;
+ if(name.includes('/')&&!/^\/.*\.app$/i.test(name))return null;
+ return {name,form:null,kind:'native'};
+}
 // Presentation must occur before dispatch, not only a timer. A cancelled
 // prelude returns null forever; a delivered one can never emit twice.
 export class LaunchPrelude {
