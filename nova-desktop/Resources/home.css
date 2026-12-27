@@ -38,12 +38,15 @@ body{overflow:hidden}
 .transcript article.user p{color:#f3f7f7}
 .transcript article.powers{text-align:left;align-self:stretch}
 .transcript article.powers p{color:#d2dadd}
+.transcript article .message-link{color:#8fe5df;text-decoration:underline;text-decoration-color:#4c8d89;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}
+.transcript article .message-link:hover,.transcript article .message-link:focus-visible{color:#d5fffb;text-decoration-color:#d5fffb}
+.transcript article .message-link:focus-visible{outline:1px solid #90e3dc;outline-offset:2px;border-radius:2px}
 .transcript article .copy-message{display:inline-grid;place-items:center;width:22px;height:22px;margin:3px 0 0 6px;padding:0;border:0;border-radius:5px;background:transparent;color:#89969c;vertical-align:top;cursor:pointer;opacity:.72;transition:color .16s ease,background .16s ease,opacity .16s ease}
 .transcript article .copy-message:hover,.transcript article .copy-message:focus-visible{color:#dbe9eb;background:#1b2528;opacity:1}
 .transcript article .copy-message:focus-visible{outline:1px solid #90e3dc;outline-offset:1px}
-.transcript article .copy-message:before{content:"";width:10px;height:11px;border:1.5px solid currentColor;border-radius:2px;box-shadow:3px -3px 0 -1.5px #000,3px -3px 0 0 currentColor}
+.transcript article .copy-message:before{content:"⧉";font-size:19px;line-height:1;font-weight:500}
 .transcript article .copy-message[data-copied="true"]{color:#90e3dc}
-.transcript article .copy-message[data-copied="true"]:before{width:11px;height:6px;border-width:0 0 1.5px 1.5px;border-radius:0;transform:rotate(-45deg) translateY(-1px);box-shadow:none}
+.transcript article .copy-message[data-copied="true"]:before{content:"✓";font-size:17px;font-weight:700;transform:none}
 .transcript article .copy-message[data-copy-error="true"]{color:#f0a5a5}
 .transcript article.status{color:#8c979d;text-align:right;align-self:flex-end;font-size:13px}
 .transcript article.status p{font-size:13px;color:#999}

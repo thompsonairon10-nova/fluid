@@ -1,6 +1,8 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('powersElectron',{
  catalog:v=>ipcRenderer.invoke('powers:catalog',v),
+ openExternal:url=>ipcRenderer.invoke('powers:open-external',url),
+ copyText:text=>ipcRenderer.invoke('powers:copy-text',text),
  voice:(k,arg)=>ipcRenderer.invoke('powers:voice',k,arg),
  postMessage(event){
   if(!event||!['status','chat','cancel'].includes(event.type))return;

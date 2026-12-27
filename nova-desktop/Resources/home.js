@@ -35,6 +35,23 @@ function syncTerminal(){
  terminalLines.replaceChildren(...terminal.rows.map(row=>{const el=document.createElement('pre');el.className=row.kind;el.textContent=row.text;return el;}));
  if(atBottom)terminalLines.scrollTop=terminalLines.scrollHeight;
 }
+const messageLinkRules=[
+ {kind:'url',re:/\bhttps?:\/\/[^\s<]+/gi,href:value=>value.replace(/[),.;!?]+$/,'')},
+ {kind:'email',re:/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,href:value=>`mailto:${value}`},
+ {kind:'phone',re:/(?<![\w])(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g,href:value=>`tel:${value.replace(/[^\d+]/g,'')}`},
+ {kind:'address',re:/\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,5}\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Parkway|Pkwy|Highway|Hwy|Terrace|Ter|Circle|Cir)\b(?:,\s*[A-Za-z .'-]+(?:,\s*[A-Z]{2})?(?:\s+\d{5}(?:-\d{4})?)?)?/gi,href:value=>`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`},
+ {kind:'business',re:/\b[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,4}\s+(?:LLC|Inc\.?|Corporation|Corp\.?|Company|Co\.?|Cafe|Café|Restaurant|Hotel|Bank|Pharmacy|Market|Studio|Salon|Auto|Church|School|Hospital|Services|Realty|Real Estate)\b/g,href:value=>`https://www.google.com/search?q=${encodeURIComponent(value)}`}
+];
+function linkifyMessage(content,text){
+ const value=String(text??''),matches=[];
+ for(const rule of messageLinkRules)for(const hit of value.matchAll(rule.re))matches.push({start:hit.index,end:hit.index+hit[0].length,text:hit[0],kind:rule.kind,href:rule.href(hit[0])});
+ matches.sort((a,b)=>a.start-b.start||b.end-a.end);
+ const selected=[];let end=0;
+ for(const match of matches)if(match.start>=end){selected.push(match);end=match.end}
+ content.replaceChildren();let cursor=0;
+ for(const match of selected){if(match.start>cursor)content.append(document.createTextNode(value.slice(cursor,match.start)));const link=document.createElement('a');link.className='message-link';link.href=match.href;link.textContent=match.text;link.dataset.linkKind=match.kind;link.setAttribute('data-message-link','');link.title=match.kind==='address'?'Open in Maps':match.kind==='business'?'Search this business':`Open ${match.kind}`;content.append(link);cursor=match.end}
+ if(cursor<value.length)content.append(document.createTextNode(value.slice(cursor)));
+}
 function syncTranscript(){
  const atBottom=rail.scrollHeight-rail.scrollTop-rail.clientHeight<50;
  const ids=new Set(transcript.items.map(x=>x.id));
@@ -50,7 +67,7 @@ function syncTranscript(){
    }
    rail.append(row);rows.set(entry.id,row);
   }
-  const content=row.querySelector('p');if(content.textContent!==entry.text)content.textContent=entry.text;
+  const content=row.querySelector('p');if(content.textContent!==entry.text||!content.querySelector('[data-message-link]'))linkifyMessage(content,entry.text);
  }
  rail.hidden=!messagesVisible||!transcript.items.length;stage.classList.toggle('has-chat',messagesVisible&&!!transcript.items.length);stage.classList.toggle('body-front',bodyFront);
  if(atBottom)rail.scrollTop=rail.scrollHeight;
@@ -59,13 +76,15 @@ async function copyMessage(button){
  const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;
  const text=content.textContent||'';if(!text)return;
  try{
-  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+  if(native?.copyText)await native.copyText(text);
+  else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
   else{const selection=window.getSelection();const range=document.createRange();range.selectNodeContents(content);selection.removeAllRanges();selection.addRange(range);document.execCommand('copy');selection.removeAllRanges();}
   button.dataset.copied='true';button.setAttribute('aria-label','Copied');button.title='Copied';
   clearTimeout(Number(button.dataset.copyTimer));button.dataset.copyTimer=String(setTimeout(()=>{button.dataset.copied='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400));
  }catch{button.dataset.copyError='true';button.setAttribute('aria-label','Copy failed');button.title='Copy failed';setTimeout(()=>{button.dataset.copyError='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400);}
 }
 rail.addEventListener('click',event=>{const button=event.target.closest?.('[data-copy-message]');if(button)void copyMessage(button);});
+rail.addEventListener('click',event=>{const link=event.target.closest?.('[data-message-link]');if(!link)return;event.preventDefault();if(native?.openExternal)void native.openExternal(link.href);});
 function showStatus(text){transcript.status(text);syncTranscript();}
 
 const bodyActivity=new BodyActivity();let lastEscape=-Infinity;

@@ -1,5 +1,5 @@
 import {voice} from './voice.mjs';
-import {app,BrowserWindow,ipcMain,Menu,dialog} from 'electron';
+import {app,BrowserWindow,ipcMain,Menu,dialog,shell,clipboard} from 'electron';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {dirname,join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -102,6 +102,17 @@ else{
     if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
     if(v==='active')return client.selection||null;
     return client.catalog(v)
+  });
+  ipcMain.handle('powers:open-external',async(e,value)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   const url=new URL(String(value||''));
+   if(!['http:','https:','mailto:','tel:'].includes(url.protocol))throw Error('Unsupported link type');
+   await shell.openExternal(url.toString());return true;
+  });
+  ipcMain.handle('powers:copy-text',async(e,value)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   if(typeof value!=='string'||value.length>12000)throw Error('Invalid copy text');
+   clipboard.writeText(value);return true;
   });
   ipcMain.on('powers:request',(event,type,text)=>{
    if(event.sender!==win?.webContents||event.senderFrame?.url!==entryURL||event.senderFrame!==win.webContents.mainFrame)return;
