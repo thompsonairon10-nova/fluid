@@ -2080,6 +2080,18 @@ When debugging/fixing: reproduce with debug_run (captures log + exit code + pars
 
 Always talk naturally, warmly, and casually. Execute actions immediately.`;
 
+/** Simple questions get a fast conversational lane. They still use the
+ * configured model and any tool it actually needs, but do not wait for
+ * project skill-factory, job-awaken, or interaction discovery preflight. */
+export function isFastReadOnlyQuestion(input = '') {
+  const text = String(input || '').trim();
+  if (!text || text.length > 240) return false;
+  if (/\b(build|code|debug|fix|repair|edit|write|create|install|deploy|push|pull|compile|test|adb|phone|android|pair|connect|open file|read file|run command|browser automation|screenshot|api|mcp|skill|repo|git)\b/i.test(text)) return false;
+  return /^(?:what(?:'s| is)|how(?:'s| is)|where|when|who|why|can you|could you|tell me|is it|will it|do you)\b/i.test(text)
+    || /\b(weather|temperature|forecast|time|date|news|traffic|stock|price|meaning|means|definition)\b/i.test(text)
+    || /\?$/.test(text);
+}
+
 const history = [{ role: 'system', content: SYSTEM_PROMPT }];
 
 function protectedKeyPath(value) {
@@ -4000,10 +4012,11 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
   const failedChecks = new Map();
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
+  const fastReadOnly = isFastReadOnlyQuestion(input);
   if (/\b(adb|novaphone|nova phone|android)\b/i.test(input) && /\b(permission|security|unauthori[sz]ed|authori[sz]ation|access|denied|debugging|bypass)\b/i.test(input)) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: 'For this phone access task, call load_skill with name adb-access-diagnostics before acting. Follow its diagnostic and recovery steps; use the existing connection and preserve pairing.' });
   }
-  if (process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
+  if (!fastReadOnly && process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     try {
       const hint = factoryPromptBlock(input);
       conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
@@ -4019,7 +4032,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
   if (String(input || '').trim().length > 20 && /\b(https?:\/\/|website|browser|openapi|api|cli|harness|screenshot|diagnose|dns|mermaid|live2d|intelwatch|jq)\b/i.test(String(input || ''))) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: interactionPromptBlock(input) });
   }
-  if (workerDepth === 0 && allowTools && jobCanHandle(input)) {
+  if (!fastReadOnly && workerDepth === 0 && allowTools && jobCanHandle(input)) {
     try {
       const hint = jobAwakenPromptBlock(input) || siteAwakenPromptBlock(input);
       if (hint) conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
@@ -4036,7 +4049,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
       content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available.`,
     });
   }
-  if (process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
+  if (!fastReadOnly && process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
     try {
       const acquired = await interactionTool({ action: 'auto', objective: input }, {
         signal,
