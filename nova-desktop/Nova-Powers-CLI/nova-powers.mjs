@@ -94,6 +94,7 @@ import { jarvisAction } from './nova-jarvis.mjs';
 import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from './nova-recovery.mjs';
 import { SisterEngines } from './nova-engines.mjs';
+import { engineRegistryPrompt, selectEnginePlan, ENGINE_REGISTRY } from './nova-engine-registry.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
 import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from './nova-runtime-version.mjs';
@@ -4027,6 +4028,12 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
         content: `JOB AWAKEN RESULT: ${JSON.stringify(awakened).slice(0, 2500)}. Report success only from this execution evidence.`,
       });
     } catch {}
+  }
+  if (allowTools && String(input || '').trim().length > 4 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, {
+      role: 'system',
+      content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available.`,
+    });
   }
   if (process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
     try {

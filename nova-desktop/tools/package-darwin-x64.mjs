@@ -15,6 +15,19 @@ function capture(command,args) {
  if(result.error||result.status!==0)throw Error(command+' failed: '+(result.error?.message??result.stderr));
  return result.stdout.trim();
 }
+function installRuntime(cwd) {
+ const npm=spawnSync('npm',['--version'],{stdio:'ignore'});
+ if(!npm.error&&npm.status===0){
+  run('npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd,env:{...process.env,PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:'1'}});
+  return 'npm ci';
+ }
+ const pnpm=spawnSync('pnpm',['--version'],{stdio:'ignore'});
+ if(!pnpm.error&&pnpm.status===0){
+  run('pnpm',['install','--prod','--ignore-scripts','--no-frozen-lockfile'],{cwd,env:{...process.env,PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:'1'}});
+  return 'pnpm install --prod';
+ }
+ throw Error('No supported package installer found: npm or pnpm is required.');
+}
 const root=resolve('.');
 let stage;
 try {
@@ -46,7 +59,7 @@ try {
  await requireFile(join(stage,'powers/nova-instant-local.mjs'));
  // Verify all statically reachable imports before making an app.
  await build({entryPoints:[join(stage,'src/main.mjs')],platform:'node',format:'esm',bundle:true,write:false,packages:'external',external:['electron'],logLevel:'warning'});
- run('npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd:join(stage,'powers'),env:{...process.env,PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:'1'}});
+ installRuntime(join(stage,'powers'));
  await mkdir(join(stage,'build/web'),{recursive:true});
  await writeFile(join(stage,'build/web/index.html'),renderer.data);
  await verifyPackagedRenderer(join(stage,'build/web/index.html'));

@@ -16,6 +16,7 @@ import { reverseActions } from './nova-reverse.mjs';
 import { awakenSite, extractWebsites, siteCanHandle } from './nova-site-awaken.mjs';
 import { safeSkillName, sha256, skillsDir, syncRegistryCopies, upsertSkill } from './nova-skill-registry.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
+import { engineRegistryPrompt } from './nova-engine-registry.mjs';
 
 const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const SEEN = new Map();
@@ -425,5 +426,5 @@ export async function awakenJob(request = {}, opts = {}) {
 export function jobAwakenPromptBlock(objective) {
   const classified = classifyJob(objective);
   if (!classified.kinds.length) return '';
-  return `JOB AWAKEN: ${classified.kinds.join(', ')} detected. These engines activate automatically: ${classified.engines.join(', ')}. Report only from JOB AWAKEN RESULT evidence.`;
+  return `JOB AWAKEN: ${classified.kinds.join(', ')} detected. These engines activate automatically: ${classified.engines.join(', ')}. ${engineRegistryPrompt(objective)} Report only from JOB AWAKEN RESULT evidence.`;
 }
