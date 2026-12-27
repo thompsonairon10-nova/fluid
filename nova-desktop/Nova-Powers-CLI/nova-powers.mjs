@@ -3995,6 +3995,9 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
   const failedChecks = new Map();
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
+  if (/\b(adb|novaphone|nova phone|android)\b/i.test(input) && /\b(permission|security|unauthori[sz]ed|authori[sz]ation|access|denied|debugging|bypass)\b/i.test(input)) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: 'For this phone access task, call load_skill with name adb-access-diagnostics before acting. Follow its diagnostic and recovery steps; use the existing connection and preserve pairing.' });
+  }
   if (process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     try {
       const hint = factoryPromptBlock(input);
