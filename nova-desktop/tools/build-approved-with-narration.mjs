@@ -66,10 +66,16 @@ html = html.slice(0, begin) + String.raw`
    speakingAudio=true;manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
 ` + html.slice(end);
 html=html.replace(playback, playback+';if(index+1<parts.length)ready=prepare(parts[index+1])');
+// Live input remains available while Nova is speaking.  The existing
+// `suppressed` gate also contains `nativeBusy`, which is correct for ordinary
+// dictation but incorrectly blocks barge-in while a live answer is playing.
+const suppressedMarker="const suppressed=()=>nativeBusy||speakingAudio||!!source||!!fxSource||stage.dataset.speech==='loading'||!!input.value.trim();";
+if(!html.includes(suppressedMarker))throw Error('Live suppression marker missing');
+html=html.replace(suppressedMarker, suppressedMarker+"\nconst liveCaptureBlocked=()=>!!fxSource||!!input.value.trim();\nconst speechOutputActive=()=>speakingAudio||!!source||stage.dataset.speech==='loading';");
 // At 16 kHz, four consecutive quiet 1024-sample frames give 256 ms
 // of endpoint evidence. No additional cooldown after speech or Escape.
 function interruptSpeech(s,samples){
- if(!s.echoSafe||!source||!speakingAudio||nativeBusy||fxSource||input.value.trim())return false;
+ if(!s.echoSafe||!source||!speakingAudio||fxSource||input.value.trim())return false;
  let energy=0;
  for(const sample of samples)energy+=sample*sample;
  if(Math.sqrt(energy/samples.length)<=Math.max(.035,s.floor*5))return false;
@@ -83,7 +89,7 @@ function interruptSpeech(s,samples){
 async function hearLive(s,pcm){
  try{return await voice('whisper',pcm)}
  catch(error){
-   if(liveSession!==s||s.turn!==turnRevision||suppressed())return '';
+   if(liveSession!==s||s.turn!==turnRevision||liveCaptureBlocked())return '';
    if(!/busy|temporar|EAGAIN|unavailable/i.test(String(error)))throw error;
    return voice('whisper',pcm);
  }
@@ -94,7 +100,8 @@ for(const [from,to] of [
  ['s.resume=now+520;resetGate(s)','resetGate(s)'],
  [' const now=performance.now();\n if(suppressed())',' if(suppressed())'],
  ['function acceptFrame(s,samples){',interruptSpeech+'\n'+hearLive+'\nfunction acceptFrame(s,samples){'],
- ['if(suppressed()){resetGate(s)', 'if(suppressed()&&interruptSpeech(s,samples))return;\n s.interrupt=[];\n if(suppressed()){resetGate(s)'],
+ ['if(suppressed()){resetGate(s)', 'if(speechOutputActive()){interruptSpeech(s,samples);return;}\n s.interrupt=[];\n if(liveCaptureBlocked()){resetGate(s)'],
+ ['if(liveSession!==s||s.turn!==turnRevision||suppressed())return;', 'if(liveSession!==s||s.turn!==turnRevision||liveCaptureBlocked())return;'],
  ['s.stream=media;', 's.stream=media;s.echoSafe=media.getAudioTracks()[0]?.getSettings?.()?.echoCancellation===true;'],
  ["const heard=String(await voice('whisper',pcm)).trim();","const heard=String(await hearLive(s,pcm)).trim();"],
  [' if(now<s.resume)return;\n',''],

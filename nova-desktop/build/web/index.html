@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PgjfZotxIlKonzvJoZoMNQUU5h2QEoUO5xQ/OgUx/80='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3+6VishCqPWwqWwCe6YsCIlXTlPD0cM6KlfD6RZcOuE='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2305,6 +2305,8 @@ test.onclick=()=>{if(muted)speaker.click();speakReply('Hi, this is a local voice
 const liveButton=$('handsFree');
 let liveSession=null,liveGeneration=0;
 const suppressed=()=>nativeBusy||speakingAudio||!!source||!!fxSource||stage.dataset.speech==='loading'||!!input.value.trim();
+const liveCaptureBlocked=()=>!!fxSource||!!input.value.trim();
+const speechOutputActive=()=>speakingAudio||!!source||stage.dataset.speech==='loading';
 function voiceLabel(label){liveButton.textContent=label;stage.dataset.loop=label;liveButton.setAttribute('aria-pressed',String(!!liveSession))}
 function endLoop(reason=''){
  ++liveGeneration;const old=liveSession;liveSession=null;
@@ -2317,7 +2319,7 @@ async function processUtterance(s,pcm){
  s.pending=true;voiceLabel('ASR · Off');
  try{
  const heard=String(await hearLive(s,pcm)).trim();
- if(liveSession!==s||s.turn!==turnRevision||suppressed())return;
+ if(liveSession!==s||s.turn!==turnRevision||liveCaptureBlocked())return;
  if(!heard||/^(?:\[.*\]|\(.*\)|[.?!\s]+|thanks? for watching[.!]?|thank you for watching[.!]?)$/i.test(heard))return;
  if(/^(?:nova[, ]+)?(?:stop listening|turn off live|end live)[.?!]?$/i.test(heard)){endLoop('Live voice off.');return}
  input.value=heard;input.dispatchEvent(new Event('input'));form.requestSubmit()
@@ -2327,7 +2329,7 @@ async function processUtterance(s,pcm){
 let turnRevision=0;
 form.addEventListener('submit',()=>{turnRevision++},true);
 function interruptSpeech(s,samples){
- if(!s.echoSafe||!source||!speakingAudio||nativeBusy||fxSource||input.value.trim())return false;
+ if(!s.echoSafe||!source||!speakingAudio||fxSource||input.value.trim())return false;
  let energy=0;
  for(const sample of samples)energy+=sample*sample;
  if(Math.sqrt(energy/samples.length)<=Math.max(.035,s.floor*5))return false;
@@ -2341,16 +2343,16 @@ function interruptSpeech(s,samples){
 async function hearLive(s,pcm){
  try{return await voice('whisper',pcm)}
  catch(error){
-   if(liveSession!==s||s.turn!==turnRevision||suppressed())return '';
+   if(liveSession!==s||s.turn!==turnRevision||liveCaptureBlocked())return '';
    if(!/busy|temporar|EAGAIN|unavailable/i.test(String(error)))throw error;
    return voice('whisper',pcm);
  }
 }
 function acceptFrame(s,samples){
  if(s!==liveSession||s.pending)return;
- if(suppressed()&&interruptSpeech(s,samples))return;
+ if(speechOutputActive()){interruptSpeech(s,samples);return;}
  s.interrupt=[];
- if(suppressed()){resetGate(s);if(liveButton.textContent!=='Live · Off')voiceLabel('Live · Off');return}
+ if(liveCaptureBlocked()){resetGate(s);if(liveButton.textContent!=='Live · Off')voiceLabel('Live · Off');return}
  let sum=0;for(const v of samples)sum+=v*v;
  const rms=Math.sqrt(sum/samples.length),hot=rms>Math.max(.009,Math.min(.085,s.floor*3.2));
  const chunk=Int16Array.from(samples,v=>Math.max(-1,Math.min(1,v))*32767);

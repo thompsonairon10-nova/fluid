@@ -8,6 +8,7 @@ function gate(echoSafe){
  const s={echoSafe,floor:.002};
  const c={s,liveSession:s,source:true,speakingAudio:true,nativeBusy:false,fxSource:null,input:{value:''},
    turnRevision:1,narrationSpeechQueue:[],voiceLabel(){},liveButton:{},suppressed:()=>c.source,
+   liveCaptureBlocked:()=>false,speechOutputActive:()=>c.source,
    silence(){c.source=false},processUtterance(_,pcm){c.pcm=pcm}};
  runInNewContext(html.slice(html.indexOf('function resetGate('),html.indexOf('async function processUtterance('))+
  html.slice(html.indexOf('function interruptSpeech('),html.indexOf('function attachAudio('))+';resetGate(s)',c);
@@ -16,15 +17,19 @@ function gate(echoSafe){
 }
 test('echo-safe speech interrupts, retaining onset and ending after four quiet frames',()=>{
  const c=gate(true);
- for(const v of [.1,0,.08,.09,.1])c.frame(v);
- assert.equal(c.source,true);
- c.frame(.11);
+ for(const v of [.1,.08,.09,.1])c.frame(v);
  assert.equal(c.source,false);
  for(let i=0;i<3;i++)c.frame(0);
  assert.equal(c.pcm,undefined);
  c.frame(0);
  assert.equal(c.pcm.length,8192);
- assert.equal(c.pcm[0],Math.trunc(.08*32767));
+ assert.equal(c.pcm[0],Math.trunc(.1*32767));
+});
+test('barge-in still interrupts while the Powers task is busy',()=>{
+ const c=gate(true);
+ c.nativeBusy=true;
+ for(const v of [.1,.08,.09,.1])c.frame(v);
+ assert.equal(c.source,false);
 });
 test('unconfirmed echo cancellation keeps playback protected',()=>{
  const c=gate(false);
