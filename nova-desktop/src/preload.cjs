@@ -1,6 +1,9 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('powersElectron',{
  catalog:v=>ipcRenderer.invoke('powers:catalog',v),
+ settings:()=>ipcRenderer.invoke('powers:settings'),
+ saveProviderKey:(provider,key)=>ipcRenderer.invoke('powers:settings-provider-key',provider,key),
+ setApprovalRequired:required=>ipcRenderer.invoke('powers:settings-approval',required),
  slashCatalog:()=>ipcRenderer.invoke('powers:slash-catalog'),
  openExternal:url=>ipcRenderer.invoke('powers:open-external',url),
  copyText:text=>ipcRenderer.invoke('powers:copy-text',text),

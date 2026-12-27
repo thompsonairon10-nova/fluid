@@ -172,6 +172,19 @@ export class EmbeddedPowers {
     this.selection=Object.freeze({provider,model});
     return this.selection
   }
+  async settingsSnapshot(){
+    const mod=await import('../powers/nova-powers.mjs');
+    return mod.desktopSettingsSnapshot();
+  }
+  async saveProviderKey(provider,key){
+    const mod=await import('../powers/nova-powers.mjs');
+    return mod.desktopSaveProviderKey(provider,key);
+  }
+  async setApprovalRequired(required){
+    if(typeof required!=='boolean')throw Error('Approval setting must be true or false.');
+    const mod=await import('../powers/nova-powers.mjs');
+    return mod.desktopSetApprovalRequired(required);
+  }
   async browserFrame(signal){
    const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
    if(signal.aborted||!(await SisterBrowser.status()).open)return null;

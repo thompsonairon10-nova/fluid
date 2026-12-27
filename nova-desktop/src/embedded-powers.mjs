@@ -43,6 +43,7 @@ export class EmbeddedPowers {
       cwd: workspace,
       env: workerEnv(process.env, {
         NOVA_FLUID_WORKSPACE: workspace,
+        NOVA_FLUID_APP_DATA_DIR: process.env.NOVA_FLUID_APP_DATA_DIR || '',
         NOVA_NODE_BIN: bin,
         NOVA_PROJECTS: workspace,
       }),
@@ -283,6 +284,16 @@ export class EmbeddedPowers {
     this.selection = result;
     this.persist();
     return result;
+  }
+
+  settingsSnapshot() { return this.request('settings', {}, 15000); }
+  saveProviderKey(provider, key) {
+    if (this.active) return Promise.reject(new Error('Finish the current task before changing provider keys.'));
+    return this.request('provider-key', { provider, key }, 15000);
+  }
+  setApprovalRequired(required) {
+    if (this.active) return Promise.reject(new Error('Finish the current task before changing approval gates.'));
+    return this.request('approval-setting', { required }, 15000);
   }
 
   async browserFrame(signal) {

@@ -102,7 +102,7 @@ function startParallelTask(text){
  const sessionDir=join(app.getPath('userData'),'task-sessions',taskId);
  mkdirSync(workspace,{recursive:true,mode:0o700});mkdirSync(sessionDir,{recursive:true,mode:0o700});
  const bin=resolveNodeBinary();
- const child=spawn(bin,[join(base,'powers-worker.mjs')],{cwd:workspace,env:workerEnv(process.env,{NOVA_FLUID_WORKSPACE:workspace,NOVA_NODE_BIN:bin,NOVA_PROJECTS:workspace,NOVA_FLUID_SESSION_DIR:sessionDir,NOVA_PROJECTS_DIR:workspace,NOVA_AGENT_ID:taskId}),stdio:['pipe','pipe','pipe']});
+ const child=spawn(bin,[join(base,'powers-worker.mjs')],{cwd:workspace,env:workerEnv(process.env,{NOVA_FLUID_WORKSPACE:workspace,NOVA_NODE_BIN:bin,NOVA_PROJECTS:workspace,NOVA_FLUID_SESSION_DIR:sessionDir,NOVA_FLUID_APP_DATA_DIR:app.getPath('userData'),NOVA_PROJECTS_DIR:workspace,NOVA_AGENT_ID:taskId}),stdio:['pipe','pipe','pipe']});
  const task={id:taskId,child,buffer:'',startedAt:Date.now()};taskWorkers.set(taskId,task);
  a2a.register(taskId,message=>{try{child.stdin.write(JSON.stringify({op:'a2a',message})+'\n');}catch{}});
  const requestId=randomUUID();
@@ -190,6 +190,7 @@ else{
  });
  app.whenReady().then(()=>{
   process.env.NOVA_FLUID_SESSION_DIR=app.getPath('userData');
+  process.env.NOVA_FLUID_APP_DATA_DIR=app.getPath('userData');
   logLine(`ready pid=${process.pid} execPath=${process.execPath}`);
   win=new BrowserWindow({width:960,height:640,minWidth:480,minHeight:360,backgroundColor:'#000000',title:'Powers Liquid Classic Rain',titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',webPreferences:{preload:join(base,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,partition:'powers-body'}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -211,6 +212,22 @@ else{
     if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
     if(v==='active')return client.selection||null;
     return client.catalog(v)
+  });
+  ipcMain.handle('powers:settings',async(e)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   return client.settingsSnapshot();
+  });
+  ipcMain.handle('powers:settings-provider-key',async(e,provider,key)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   if(taskWorkers.size)throw Error('Wait for active work to finish before changing provider keys.');
+   if(!['openrouter','nvidia','experiential','omniroute'].includes(provider)||typeof key!=='string'||key.length>8192)throw Error('Invalid provider key request.');
+   return client.saveProviderKey(provider,key);
+  });
+  ipcMain.handle('powers:settings-approval',async(e,required)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   if(taskWorkers.size)throw Error('Wait for active work to finish before changing approval gates.');
+   if(typeof required!=='boolean')throw Error('Invalid approval setting.');
+   return client.setApprovalRequired(required);
   });
   ipcMain.handle('powers:slash-catalog',async(e)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');

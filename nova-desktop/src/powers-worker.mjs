@@ -1,6 +1,6 @@
 // Isolated Powers worker. Runs under real Node (or Electron-as-Node) so
 // builds, syntax checks, and child processes cannot relaunch the GUI.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -12,7 +12,9 @@ try { process.chdir(workspace); } catch { }
 process.env.NOVA_FLUID_WORKSPACE = workspace;
 process.env.NOVA_PROJECTS = process.env.NOVA_PROJECTS || workspace;
 process.env.NOVA_PROJECTS_DIR = process.env.NOVA_PROJECTS_DIR || join(homedir(), '.nova-cli', 'projects');
-process.env.NOVA_FLUID_REQUIRE_APPROVAL = '1';
+let requireOwnerApproval = true;
+try { requireOwnerApproval = JSON.parse(readFileSync(join(process.env.NOVA_FLUID_APP_DATA_DIR || join(homedir(), 'Library', 'Application Support', 'powers-liquid-electron'), 'approval-settings.json'), 'utf8')).requireOwnerApproval !== false; } catch { }
+process.env.NOVA_FLUID_REQUIRE_APPROVAL = requireOwnerApproval ? '1' : '0';
 
 const send = (msg) => {
   try { process.stdout.write(JSON.stringify(msg) + '\n'); } catch { }
@@ -77,6 +79,18 @@ async function handle(msg) {
     if (msg.op === 'catalog') {
       const result = await client.catalog(msg.choice);
       send({ id, ok: true, result });
+      return;
+    }
+    if (msg.op === 'settings') {
+      send({ id, ok: true, result: await client.settingsSnapshot() });
+      return;
+    }
+    if (msg.op === 'provider-key') {
+      send({ id, ok: true, result: await client.saveProviderKey(msg.provider, msg.key) });
+      return;
+    }
+    if (msg.op === 'approval-setting') {
+      send({ id, ok: true, result: await client.setApprovalRequired(msg.required) });
       return;
     }
     if (msg.op === 'select') {

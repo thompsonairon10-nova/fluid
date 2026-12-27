@@ -338,14 +338,29 @@ const STY_USER = tc(0, 255, 0);        // Style H user #00ff00
 const STY_GOLD = '\x1b[38;5;220m';     // Gold #ffd700. Mac Terminal paints this 256-color gold; 24-bit gold stays white there.
 const STY_NOVA = STY_GOLD;             // Powers label
 const APPROVAL_MODE_FILE = join(STORE, 'approval-mode.json');
-const REQUIRE_OWNER_APPROVAL = process.env.NOVA_FLUID_REQUIRE_APPROVAL === '1';
-let approvalMode = REQUIRE_OWNER_APPROVAL ? 'review' : (() => { try { return JSON.parse(readFileSync(APPROVAL_MODE_FILE, 'utf8'))?.mode === 'review' ? 'review' : 'auto'; } catch { return 'auto'; } })(); // desktop always reviews gated actions; CLI retains its saved mode
+const IS_FLUID_DESKTOP = Boolean(process.env.NOVA_FLUID_APP_DATA_DIR);
+const DESKTOP_SETTINGS_DIR = process.env.NOVA_FLUID_APP_DATA_DIR || join(STORE, 'fluid-desktop');
+const DESKTOP_APPROVAL_FILE = join(DESKTOP_SETTINGS_DIR, 'approval-settings.json');
+function readDesktopApprovalRequired() {
+  try { return JSON.parse(readFileSync(DESKTOP_APPROVAL_FILE, 'utf8'))?.requireOwnerApproval !== false; }
+  catch { return true; }
+}
+let REQUIRE_OWNER_APPROVAL = readDesktopApprovalRequired();
+let approvalMode = REQUIRE_OWNER_APPROVAL ? 'review' : IS_FLUID_DESKTOP ? 'auto' : (() => { try { return JSON.parse(readFileSync(APPROVAL_MODE_FILE, 'utf8'))?.mode === 'review' ? 'review' : 'auto'; } catch { return 'auto'; } })(); // desktop setting is separate; CLI retains its saved mode
 export function setApprovalMode(mode) {
   approvalMode = REQUIRE_OWNER_APPROVAL || mode === 'review' ? 'review' : 'auto';
-  if (!REQUIRE_OWNER_APPROVAL) try { writeFileSync(APPROVAL_MODE_FILE, JSON.stringify({ mode: approvalMode, updatedAt: new Date().toISOString() })); } catch { }
+  if (!IS_FLUID_DESKTOP) try { writeFileSync(APPROVAL_MODE_FILE, JSON.stringify({ mode: approvalMode, updatedAt: new Date().toISOString() })); } catch { }
   return approvalMode;
 }
 const isAutoApproval = () => !REQUIRE_OWNER_APPROVAL && approvalMode === 'auto';
+export function desktopSetApprovalRequired(required) {
+  if (typeof required !== 'boolean') throw new Error('Approval setting must be true or false.');
+  mkdirSync(DESKTOP_SETTINGS_DIR, { recursive: true });
+  writeFileSync(DESKTOP_APPROVAL_FILE, JSON.stringify({ requireOwnerApproval: required, updatedAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
+  REQUIRE_OWNER_APPROVAL = required;
+  approvalMode = required ? 'review' : 'auto';
+  return { requireOwnerApproval: REQUIRE_OWNER_APPROVAL };
+}
 const STY_BODY = STY_GOLD;             // Powers message body
 const STY_WARN = tc(245, 167, 66);
 const AM = STY_WARN; // amber alias used by /mode review wording     // Style H --warn #f5a742
@@ -969,6 +984,37 @@ function parseArgs(argv) {
   return out;
 }
 
+const DESKTOP_PROVIDER_LABELS = Object.freeze({
+  openrouter: 'OpenRouter', nvidia: 'NVIDIA', experiential: 'Experiential Labs',
+  omniroute: 'OmniRoute', ollama: 'Ollama (local)', glimmer: 'Glimmer (local)',
+});
+const DESKTOP_PROVIDER_VAULT_KEYS = Object.freeze({
+  openrouter: 'openrouter_api_key', nvidia: 'nvidia_api_key',
+  experiential: 'experiential_api_key', omniroute: 'omniroute_api_key',
+});
+function desktopVaultKey(provider) {
+  const name = DESKTOP_PROVIDER_VAULT_KEYS[provider];
+  if (!name) return '';
+  try { const hit = SisterMind.vaultRecall(name); return hit?.ok === false ? '' : String(hit?.value || '').trim(); }
+  catch { return ''; }
+}
+function desktopProviderKey(provider) {
+  const stored=desktopVaultKey(provider);
+  if (stored) return stored;
+  if (provider === 'openrouter') return session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey;
+  if (provider === 'nvidia') return nvidiaApiKeyFromEnvAndConfig(cfg, session);
+  if (provider === 'experiential') return process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey;
+  if (provider === 'omniroute') return omnirouteApiKeyFromEnvAndConfig(cfg, session);
+  return '';
+}
+function desktopProviderKeySource(provider) {
+  if (desktopVaultKey(provider)) return 'Powers Vault';
+  if (provider === 'openrouter') return session.apiKeyOverride ? 'session' : process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY ? 'environment' : cfg.ApiKey ? 'config' : 'none';
+  if (provider === 'nvidia') return process.env.NVIDIA_API_KEY || process.env.NOVA_NVIDIA_API_KEY ? 'environment' : cfg.NvidiaApiKey ? 'config' : 'none';
+  if (provider === 'experiential') return process.env.EXPERIENTIAL_API_KEY ? 'environment' : cfg.ExperientialApiKey ? 'config' : 'none';
+  if (provider === 'omniroute') return process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || process.env.NOVA_OMNIROUTE_API_KEY ? 'environment' : cfg.OmniRouteApiKey ? 'config' : 'none';
+  return 'none';
+}
 function resolvedProvider() {
   const local = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly;
   if (local) return 'local';
@@ -996,40 +1042,17 @@ export function providerStatus() {
         : provider === 'omniroute'
           ? resolveOmniRouteV1Base(cfg, session)
           : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
-  const nvidiaVaultKey = (() => {
-    if (provider !== 'nvidia') return '';
-    try {
-      const hit = SisterMind.vaultRecall('nvidia_api_key');
-      return hit?.ok === false ? '' : String(hit?.value || '').trim();
-    } catch { return ''; }
-  })();
-  const omnirouteVaultKey = (() => {
-    if (provider !== 'omniroute') return '';
-    try {
-      const hit = SisterMind.vaultRecall('omniroute_api_key');
-      return hit?.ok === false ? '' : String(hit?.value || '').trim();
-    } catch { return ''; }
-  })();
-  const hasApiKey = local
-    ? true
+  const hasApiKey = local || !!desktopProviderKey(provider);
+  const keySource = desktopVaultKey(provider) ? 'vault'
     : provider === 'nvidia'
-      ? !!(nvidiaApiKeyFromEnvAndConfig(cfg, session) || nvidiaVaultKey)
+      ? (process.env.NVIDIA_API_KEY || process.env.NOVA_NVIDIA_API_KEY ? 'env' : cfg.NvidiaApiKey ? 'config' : 'none')
       : provider === 'omniroute'
-        ? !!(omnirouteApiKeyFromEnvAndConfig(cfg, session) || omnirouteVaultKey)
-      : provider === 'experiential'
-        ? !!(process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
-        : !!(session.apiKeyOverride || cfg.ApiKey);
-  const keySource = provider === 'nvidia'
-    ? (process.env.NVIDIA_API_KEY || process.env.NOVA_NVIDIA_API_KEY ? 'env'
-      : cfg.NvidiaApiKey ? 'config'
-        : nvidiaVaultKey ? 'vault' : 'none')
-    : provider === 'omniroute'
-      ? (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || process.env.NOVA_OMNIROUTE_API_KEY ? 'env'
-        : cfg.OmniRouteApiKey ? 'config'
-          : omnirouteVaultKey ? 'vault' : 'none')
-    : session.apiKeyOverride ? 'runtime'
-      : provider === 'experiential' && cfg.ExperientialApiKey ? 'config'
-        : cfg.ApiKey ? 'config' : 'none';
+        ? (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || process.env.NOVA_OMNIROUTE_API_KEY ? 'env' : cfg.OmniRouteApiKey ? 'config' : 'none')
+        : provider === 'experiential'
+          ? (process.env.EXPERIENTIAL_API_KEY ? 'env' : cfg.ExperientialApiKey ? 'config' : 'none')
+          : session.apiKeyOverride ? 'runtime'
+            : process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY ? 'env'
+              : cfg.ApiKey ? 'config' : 'none';
   return { provider, model, base, local, hasApiKey, keySource, godMode: isGodMode() };
 }
 
@@ -1043,7 +1066,7 @@ function printProviderStatus(prefix = 'Provider') {
 }
 
 export async function fetchOpenRouterModels({ filter = '' } = {}) {
-  const apiKey = session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey;
+  const apiKey = desktopProviderKey('openrouter');
   if (!apiKey) throw new Error(`No OpenRouter API key configured. Set OPENROUTER_API_KEY, add ApiKey to ${join(STORE, 'config.json')}, or pass --api-key (runtime-only).`);
   const base = (session.apiBaseOverride || process.env.OPENROUTER_API_BASE || cfg.ApiBase || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
   const res = await fetch(`${base}/models`, {
@@ -1321,7 +1344,7 @@ async function printNvidiaModels(filter = '') {
 }
 
 async function fetchExperientialModels(filter = '') {
-  const apiKey = process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey || '';
+  const apiKey = desktopProviderKey('experiential');
   if (!apiKey) throw new Error('No EXPERIENTIAL_API_KEY configured.');
   const res = await fetch('https://api.experientiallabs.ai/v1/models', {
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -1910,9 +1933,7 @@ async function callLLMPrimary(messages, maxTokens = 1200, { desktopProvider, loc
   }
 
   const useExp = cloud === 'experiential';
-  const apiKey = useExp
-    ? (process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
-    : (session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey);
+  const apiKey = desktopProviderKey(cloud);
   if (!apiKey) throw new Error(useExp ? 'No EXPERIENTIAL_API_KEY configured.' : `No OpenRouter API key configured. Add ApiKey to ${join(STORE, 'config.json')} or pass --api-key (runtime-only).`);
   const base = useExp
     ? 'https://api.experientiallabs.ai/v1'
@@ -5517,7 +5538,7 @@ export async function desktopCatalog(){
  const body=JSON.parse(Buffer.concat(chunks));return body.data||body.models||[]
  };
  const jobs={
- openrouter:async()=>list('https://openrouter.ai/api/v1/models'),
+ openrouter:async key=>list('https://openrouter.ai/api/v1/models',key),
  nvidia:async()=>fetchNvidiaModels('',{signal:timeout()}),
  experiential:async key=>key?list('https://api.experientiallabs.ai/v1/models',key):[],
  omniroute:async key=>{const baseV1=resolveOmniRouteV1Base(cfg,session);if(!/^http:\/\/(?:localhost|127\.0\.0\.1):\d+\/v1\/?$/.test(baseV1))throw Error('Unavailable');return fetchOmniRouteModels(key,{baseV1,signal:timeout()})},
@@ -5525,9 +5546,28 @@ export async function desktopCatalog(){
  };
  await Promise.all(Object.entries(jobs).map(async([k,fn])=>{
  try{
- const key=k==='openrouter'?(session.apiKeyOverride||process.env.OPENROUTER_API_KEY||process.env.NOVA_OPENROUTER_API_KEY||cfg.ApiKey):k==='omniroute'?await resolveOmniRouteApiKey({cfg,session,vaultGet:omnirouteVaultGet}):k==='nvidia'?await resolveNvidiaApiKey({cfg,session,vaultGet:nvidiaVaultGet}):k==='experiential'?(process.env.EXPERIENTIAL_API_KEY||cfg.ExperientialApiKey):true;
+ const key=['openrouter','nvidia','experiential','omniroute'].includes(k)?desktopProviderKey(k):true;
  if(!key)missing.push(k);groups[k]=ids(await fn(key));
  }catch{groups[k]=[];errors.push(k)}
  }));
  return {groups,missing,errors}
+}
+export function desktopSettingsSnapshot() {
+ const keyProviders = new Set(Object.keys(DESKTOP_PROVIDER_VAULT_KEYS));
+ const status = providerStatus();
+ const configured = provider => provider === 'ollama' || provider === 'glimmer' || !!desktopProviderKey(provider);
+ return {
+  providers: Object.entries(DESKTOP_PROVIDER_LABELS).map(([id,label])=>({id,label,requiresKey:keyProviders.has(id),hasKey:configured(id),keySource:desktopProviderKeySource(id)})),
+  active: {provider:status.provider,model:status.model,base:status.base},
+  requireOwnerApproval: REQUIRE_OWNER_APPROVAL,
+ };
+}
+export function desktopSaveProviderKey(provider, value) {
+ const name=DESKTOP_PROVIDER_VAULT_KEYS[String(provider||'').toLowerCase()];
+ if(!name)throw Error('Choose a supported cloud provider.');
+ if(typeof value!=='string'||value.length>8192)throw Error('API key must be text under 8,192 characters.');
+ const key=value.trim();
+ const result=key?SisterMind.vaultStore(name,key):(desktopVaultKey(provider)?SisterMind.vaultDelete(name):{ok:true});
+ if(result?.ok===false)throw Error(result.error||'Could not update the encrypted key store.');
+ return {provider:String(provider).toLowerCase(),hasKey:!!key};
 }
