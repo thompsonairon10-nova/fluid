@@ -24,8 +24,10 @@ never print secrets, macOS passwords/TCC are never bypassed).
 - Plain GUI terminal with no transcript file: `shoulder_watch` action `shot`
   = best-effort macOS screencapture (needs Screen Recording permission —
   check the byte size/non-blank result before claiming you saw the screen).
-  On Windows, the `computer` tool's screenshot/windows/focus/type actions do
-  this job; on macOS those computer actions are PowerShell/Windows-only.
+  The `computer` tool also supports native macOS screenshot, app/window,
+  keyboard, pointer, and scrolling actions. Screen capture requires macOS
+  Screen & System Audio Recording permission; input control requires
+  Accessibility permission.
 - Same thing without the tool: `node ~/Nova-Powers-CLI/cli/nova-shoulder.mjs snapshot|latest|apps|status`
   via run_command. Works even before a restart loads the native tool.
 

@@ -11,6 +11,7 @@ const outputPath = resolve('build/web/index.html');
 const approved = await verifyRenderer(sourcePath);
 let html = await readFile(sourcePath, 'utf8');
 const marker = 'NOVA_LIVE_NARRATION_ENGINE_V1';
+const slashPickerCss = '.slash-menu{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 82px);transform:translateX(-50%);width:min(calc(100% - 24px),720px);max-height:min(46vh,360px);overflow:auto;padding:6px;background:#111718f5;border:1px solid #3a4b4e;border-radius:14px;box-shadow:0 14px 44px #000d;z-index:20;backdrop-filter:blur(12px)}.slash-menu[hidden]{display:none}.slash-menu-header{padding:7px 10px;color:#9eafb3;font-size:11px;letter-spacing:.04em;text-transform:uppercase}.slash-menu-item{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#eaf6f5;text-align:left;cursor:pointer;font:inherit}.slash-menu-item:hover,.slash-menu-item[aria-selected="true"]{background:#263b3d}.slash-menu-item .slash-command{color:#91e5df;font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace}.slash-menu-item .slash-type{color:#9aabb0;font-size:11px}.slash-menu-item .slash-detail{grid-column:2;color:#91a2a5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
 const bridge = String.raw`
 // ${marker}: behavior bridge only. The approved 3D renderer and layout remain unchanged.
 function copyMessageButton(row){
@@ -18,7 +19,7 @@ function copyMessageButton(row){
 }
 let transitionAudio=null;
 async function unlockTransitionAudio(){try{const AudioCtor=window.AudioContext||window.webkitAudioContext;if(!AudioCtor)return;transitionAudio??=new AudioCtor();if(transitionAudio.state==='suspended')await transitionAudio.resume()}catch{}}
-function playTransitionSound(kind){if(!transitionAudio||transitionAudio.state!=='running')return;const now=transitionAudio.currentTime;const dissolve=kind==='dissolve';const oscillator=transitionAudio.createOscillator();const gain=transitionAudio.createGain();oscillator.type=dissolve?'sine':'triangle';oscillator.frequency.setValueAtTime(dissolve?620:180,now);oscillator.frequency.exponentialRampToValueAtTime(dissolve?120:760,now+(dissolve?.42:.32));gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.045,now+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+(dissolve?.46:.36));oscillator.connect(gain).connect(transitionAudio.destination);oscillator.start(now);oscillator.stop(now+(dissolve?.48:.38));}
+async function playTransitionSound(kind){await unlockTransitionAudio();if(!transitionAudio||transitionAudio.state!=='running')return;const now=transitionAudio.currentTime;const dissolve=kind==='dissolve';const oscillator=transitionAudio.createOscillator();const gain=transitionAudio.createGain();oscillator.type=dissolve?'sine':'triangle';oscillator.frequency.setValueAtTime(dissolve?620:180,now);oscillator.frequency.exponentialRampToValueAtTime(dissolve?120:760,now+(dissolve?.42:.32));gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.12,now+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+(dissolve?.46:.36));oscillator.connect(gain).connect(transitionAudio.destination);oscillator.start(now);oscillator.stop(now+(dissolve?.48:.38));}
 document.addEventListener('pointerdown',()=>void unlockTransitionAudio(),{passive:true});
 async function copyTranscriptMessage(button){
  const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;const text=content.textContent||'';if(!text)return;
@@ -55,7 +56,7 @@ function renderTranscriptMessage(content,text){
 rail.addEventListener('click',event=>{const link=event.target.closest?.('[data-message-link]');if(!link)return;event.preventDefault();if(native?.openExternal)void native.openExternal(link.href);});
 const transcriptCopyStyle=document.createElement('style');transcriptCopyStyle.textContent='.transcript article .copy-message{display:inline-grid;place-items:center;width:26px;height:26px;margin:1px 0 0 7px;padding:0;border:1px solid #536266;border-radius:6px;background:#12191b;color:#b8c6c9;vertical-align:top;cursor:pointer;opacity:.95;transition:color .16s ease,background .16s ease,border-color .16s ease}.transcript article .copy-message:hover,.transcript article .copy-message:focus-visible{color:#eafffc;background:#203033;border-color:#90e3dc;opacity:1}.transcript article .copy-message:focus-visible{outline:1px solid #90e3dc;outline-offset:2px}.transcript article .copy-message:before{content:"⧉";font-size:19px;line-height:1;font-weight:500}.transcript article .copy-message[data-copied="true"]{color:#90e3dc}.transcript article .copy-message[data-copied="true"]:before{content:"✓";font-size:17px;font-weight:700}.transcript article .copy-message[data-copy-error="true"]{color:#f0a5a5}.transcript article .message-link{color:#8fe5df;text-decoration:underline;text-decoration-color:#4c8d89;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}.transcript article .message-link:hover,.transcript article .message-link:focus-visible{color:#d5fffb;text-decoration-color:#d5fffb}.transcript article .message-link:focus-visible{outline:1px solid #90e3dc;outline-offset:2px;border-radius:2px}';document.head.append(transcriptCopyStyle);
 const transcriptFormatStyle=document.createElement('style');transcriptFormatStyle.textContent='.transcript article .message-block{margin:0 0 8px}.transcript article .message-block:last-child{margin-bottom:0}.transcript article .message-list{margin:0 0 8px;padding-left:22px}.transcript article .message-list:last-child{margin-bottom:0}.transcript article .message-list li{padding-left:3px;margin:2px 0}.transcript article .message-code{margin:8px 0;padding:9px 10px;overflow:auto;border:1px solid #29383b;border-radius:7px;background:#0b1113;color:#c8f1ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;white-space:pre-wrap}';document.head.append(transcriptFormatStyle);
-const slashPickerStyle=document.createElement('style');slashPickerStyle.textContent='.slash-menu{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 82px);transform:translateX(-50%);width:min(calc(100% - 24px),720px);max-height:min(46vh,360px);overflow:auto;padding:6px;background:#111718f5;border:1px solid #3a4b4e;border-radius:14px;box-shadow:0 14px 44px #000d;z-index:20;backdrop-filter:blur(12px)}.slash-menu[hidden]{display:none}.slash-menu-header{padding:7px 10px;color:#9eafb3;font-size:11px;letter-spacing:.04em;text-transform:uppercase}.slash-menu-item{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#eaf6f5;text-align:left;cursor:pointer;font:inherit}.slash-menu-item:hover,.slash-menu-item[aria-selected="true"]{background:#263b3d}.slash-menu-item .slash-command{color:#91e5df;font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace}.slash-menu-item .slash-type{color:#9aabb0;font-size:11px}.slash-menu-item .slash-detail{grid-column:2;color:#91a2a5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';document.head.append(slashPickerStyle);
+const slashPickerStyle=document.createElement('style');slashPickerStyle.textContent=${JSON.stringify(slashPickerCss)};document.head.append(slashPickerStyle);
 const slashPicker=(()=>{const menu=document.createElement('section');menu.id='slash-menu';menu.className='slash-menu';menu.setAttribute('role','listbox');menu.setAttribute('aria-label','Engines and skills');menu.hidden=true;document.body.append(menu);let items=[],visible=[],index=0,loaded=false,open=false;
  function close(){open=false;menu.hidden=true}
  function render(){const query=input.value.slice(1).toLowerCase();visible=items.filter(item=>(item.command+' '+item.label+' '+(item.detail||'')).toLowerCase().includes(query)).slice(0,80);menu.replaceChildren();if(!visible.length){close();return}index=Math.min(index,visible.length-1);open=true;menu.hidden=false;const header=document.createElement('div');header.className='slash-menu-header';header.textContent='Engines and skills - use up down or click';menu.append(header);visible.forEach((item,itemIndex)=>{const button=document.createElement('button');button.type='button';button.className='slash-menu-item';button.setAttribute('role','option');button.setAttribute('aria-selected',String(itemIndex===index));const command=document.createElement('span');command.className='slash-command';command.textContent='/'+item.command;const type=document.createElement('span');type.className='slash-type';type.textContent=item.command.startsWith('skill ')?'SKILL':'ENGINE';const detail=document.createElement('span');detail.className='slash-detail';detail.textContent=item.detail||'';button.append(command,type,detail);button.onmouseenter=()=>{index=itemIndex;render()};button.onclick=()=>{input.value='/'+item.command+' ';input.focus();close();buttonState()};menu.append(button)})}
@@ -103,6 +104,34 @@ html = html.slice(0, begin) + String.raw`
    speakingAudio=true;manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
 ` + html.slice(end);
 html=html.replace(playback, playback+';if(index+1<parts.length)ready=prepare(parts[index+1])');
+const audioStateMarker='let muted=false,ctx,source,meter,buf,seq=0,speakingAudio=false,mirror=false,recorder=null,stream=null;';
+if(!html.includes(audioStateMarker))throw Error('Audio state marker missing');
+html=html.replace(audioStateMarker,audioStateMarker+'\nlet speechBuffer=null,speechStartedAt=0,speechMouth=[.245,.012];');
+const silenceMarker="function silence(){seq++;source?.stop();source=null;meter=null;speakingAudio=false;voice('stop').catch(()=>{});holdMouth=false;manualDisplay=false;reset();stage.dataset.speech='idle'}";
+if(!html.includes(silenceMarker))throw Error('Speech silence marker missing');
+html=html.replace(silenceMarker,"function silence(){seq++;source?.stop();source=null;meter=null;speechBuffer=null;speakingAudio=false;voice('stop').catch(()=>{});holdMouth=false;manualDisplay=false;reset();stage.dataset.speech='idle'}");
+const playbackBufferMarker='node.buffer=audio;node.connect(meter).connect(gain).connect(ctx.destination);';
+if(!html.includes(playbackBufferMarker))throw Error('Speech buffer marker missing');
+html=html.replace(playbackBufferMarker,playbackBufferMarker+'speechBuffer=audio;speechStartedAt=ctx.currentTime;speechMouth=[.245,.012];');
+const mouthCue=`function speechMouthCue(){
+ if(!speechBuffer||!ctx)return speechMouth;
+ const data=speechBuffer.getChannelData(0),rate=speechBuffer.sampleRate;
+ const center=Math.min(data.length-1,Math.max(0,Math.floor((ctx.currentTime-speechStartedAt)*rate)));
+ const half=Math.max(96,Math.floor(rate*.012)),from=Math.max(0,center-half),to=Math.min(data.length,center+half);
+ let sum=0,crossings=0,previous=0,count=0;
+ for(let i=from;i<to;i++){const value=data[i];sum+=value*value;if(i>from&&((value>=0)!==(previous>=0)))crossings++;previous=value;count++}
+ const amp=Math.min(1,Math.sqrt(sum/Math.max(1,count))*7),hz=crossings*rate/(2*Math.max(1,count));
+ const pose=amp<.025?'rest':hz>1800?'SZ':hz<500?(amp>.22?'O':'U'):(amp>.34?'AI':'E'),target=POSES[pose]||POSES.rest;
+ const desiredOpen=target[1]*(.45+amp*.75),desiredWidth=target[0];
+ speechMouth[0]+=((desiredWidth)-speechMouth[0])*.82;speechMouth[1]+=((desiredOpen)-speechMouth[1])*.82;
+ stage.dataset.amplitude=amp.toFixed(3);stage.dataset.mouthClock=(ctx.currentTime-speechStartedAt).toFixed(3);
+ return speechMouth;
+}`;
+const mouthRenderMarker='if(speakingAudio){const amp=level();simulated.setForm(visualForm,.245-.075*amp,.008+.113*amp)}else simulated.setForm(visualForm,mouth[0],rising&&running?.09:mouth[1]);';
+if(!html.includes(mouthRenderMarker))throw Error('Mouth render marker missing');
+html=html.replace(mouthRenderMarker,`if(speakingAudio){const cue=speechMouthCue();simulated.setForm(visualForm,cue[0],cue[1])}else simulated.setForm(visualForm,mouth[0],rising&&running?.09:mouth[1]);`);
+html=html.replace('source=null;meter=null;','source=null;meter=null;speechBuffer=null;');
+html=html.replace(audioStateMarker+'\nlet speechBuffer=null,speechStartedAt=0,speechMouth=[.245,.012];',audioStateMarker+'\nlet speechBuffer=null,speechStartedAt=0,speechMouth=[.245,.012];\n'+mouthCue);
 // Live input remains available while Nova is speaking.  The existing
 // `suppressed` gate also contains `nativeBusy`, which is correct for ordinary
 // dictation but incorrectly blocks barge-in while a live answer is playing.
@@ -180,4 +209,7 @@ html=html.replace(transitionMarker," const transitionFrom=transition.to;transiti
 html=html.replace(" if(!event||typeof event.type!=='string')return;\n bodyActivity.on(event,performance.now());", " if(!event||typeof event.type!=='string')return;\n if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}\n bodyActivity.on(event,performance.now());");
 const scriptMatch=html.match(/<script>([\s\S]*)<\/script>/);if(!scriptMatch)throw Error('Approved renderer inline script not found.');
 const hash=createHash('sha256').update(scriptMatch[1]).digest('base64');html=html.replace(/script-src 'sha256-[^']+'/,`script-src 'sha256-${hash}'`);
+const slashStyleHash=createHash('sha256').update(slashPickerCss).digest('base64');
+if(!/style-src[^;]*'sha256-[^']+'/.test(html))throw Error('Approved renderer style policy not found.');
+html=html.replace(/style-src 'sha256-[^']+'/,match=>`${match} 'sha256-${slashStyleHash}'`);
 await writeFile(outputPath,html);console.log(`Built ${outputPath} from approved renderer ${approved.digest} with ${marker}.`);

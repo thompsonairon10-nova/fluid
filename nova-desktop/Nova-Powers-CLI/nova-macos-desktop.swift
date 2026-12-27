@@ -183,7 +183,8 @@ case "live-info":
     reply(["ok": true, "pid": Int(app.processIdentifier), "app": app.localizedName ?? "",
            "width": bounds.width, "height": bounds.height, "labels": labels, "pointer": pointer()])
 case "status":
-    reply(["ok": true, "platform": "macos", "accessibility": AXIsProcessTrusted()])
+    reply(["ok": true, "platform": "macos", "accessibility": AXIsProcessTrusted(),
+           "screenRecording": CGPreflightScreenCaptureAccess()])
 case "prompt":
     let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
     reply(["ok": true, "platform": "macos", "accessibility": AXIsProcessTrustedWithOptions(options)])
