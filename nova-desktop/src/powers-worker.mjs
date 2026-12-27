@@ -27,6 +27,11 @@ client = new EmbeddedPowers({
   emit: event => send({ op: 'event', event }),
   opening: target => send({ op: 'opening', target }),
 });
+// A runtime/skill may publish an A2A message without knowing how the parent
+// process transports it. The parent validates and routes the envelope.
+globalThis.__novaA2ASend = message => {
+  if (message && typeof message === 'object') send({ op: 'peer', message });
+};
 let chain = Promise.resolve();
 const enqueue = (fn) => {
   chain = chain.then(fn, fn);
@@ -48,6 +53,11 @@ async function handle(msg) {
       send({ id, ok: true, result: { messages: client.messages, selection: client.selection || null } });
       return;
     }
+    if (msg.op === 'chat') {
+      await client.chat(msg.text);
+      send({ id, ok: true, result: true });
+      return;
+    }
     if (msg.op === 'cancel') {
       client.cancel();
       send({ id, ok: true, result: true });
@@ -55,6 +65,11 @@ async function handle(msg) {
     }
     if (msg.op === 'a2a') {
       if (msg.message && typeof msg.message === 'object') send({ op: 'event', event: { type: 'a2a-received', message: msg.message } });
+      send({ id, ok: true, result: true });
+      return;
+    }
+    if (msg.op === 'a2a-send') {
+      globalThis.__novaA2ASend(msg.message);
       send({ id, ok: true, result: true });
       return;
     }

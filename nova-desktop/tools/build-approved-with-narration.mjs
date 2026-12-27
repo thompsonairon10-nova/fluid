@@ -16,6 +16,10 @@ const bridge = String.raw`
 function copyMessageButton(row){
  const button=document.createElement('button');button.type='button';button.className='copy-message';button.setAttribute('aria-label','Copy message');button.title='Copy message';button.setAttribute('data-copy-message','');row.append(button);return button;
 }
+let transitionAudio=null;
+async function unlockTransitionAudio(){try{const AudioCtor=window.AudioContext||window.webkitAudioContext;if(!AudioCtor)return;transitionAudio??=new AudioCtor();if(transitionAudio.state==='suspended')await transitionAudio.resume()}catch{}}
+function playTransitionSound(kind){if(!transitionAudio||transitionAudio.state!=='running')return;const now=transitionAudio.currentTime;const dissolve=kind==='dissolve';const oscillator=transitionAudio.createOscillator();const gain=transitionAudio.createGain();oscillator.type=dissolve?'sine':'triangle';oscillator.frequency.setValueAtTime(dissolve?620:180,now);oscillator.frequency.exponentialRampToValueAtTime(dissolve?120:760,now+(dissolve?.42:.32));gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.045,now+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+(dissolve?.46:.36));oscillator.connect(gain).connect(transitionAudio.destination);oscillator.start(now);oscillator.stop(now+(dissolve?.48:.38));}
+document.addEventListener('pointerdown',()=>void unlockTransitionAudio(),{passive:true});
 async function copyTranscriptMessage(button){
  const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;const text=content.textContent||'';if(!text)return;
  try{
@@ -150,6 +154,9 @@ html=html.replace(eventMarker,eventMarker+"\n")
 const submitMarker=' transcript.startUser(value.text);syncTranscript();';
 if(!html.includes(submitMarker))throw Error('Transcript submit marker not found.');
 html=html.replace(submitMarker,submitMarker+"input.value='';input.style.height='';");
+const transitionSubmitMarker="form.addEventListener('submit',event=>{\n event.preventDefault();";
+if(!html.includes(transitionSubmitMarker))throw Error('Approved transition submit marker not found.');
+html=html.replace(transitionSubmitMarker,transitionSubmitMarker+"\n void unlockTransitionAudio();");
 const busySubmitMarker=" if(nativeBusy){stopCurrent();return;}\n const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}";
 if(!html.includes(busySubmitMarker))throw Error('Approved submit gate marker not found.');
 html=html.replace(busySubmitMarker," const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}\n const currentTask=/^(?:please\\s+)?(?:build|create|implement|fix|repair)\\s+/i.test(value.text);\n if(nativeBusy){if(currentTask){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'task'});showStatus('Task queued behind the current work.');return;}transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});return;}");
@@ -167,6 +174,9 @@ html=html.replace("if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
 const transcriptContentMarker='const content=row.lastElementChild;if(content.textContent!==entry.text)content.textContent=entry.text;';
 if(!html.includes(transcriptContentMarker))throw Error('Transcript content marker not found.');
 html=html.replace(transcriptContentMarker,'const content=row.querySelector(\'p\');if(content.textContent!==entry.text)content.textContent=entry.text;');
+const transitionMarker=' transition=retargetShape(transition,activeForm);';
+if(!html.includes(transitionMarker))throw Error('Approved transition marker not found.');
+html=html.replace(transitionMarker," const transitionFrom=transition.to;transition=retargetShape(transition,activeForm);if(transitionFrom!==activeForm)playTransitionSound(activeForm===6||transitionFrom===6?'dissolve':'transform');");
 html=html.replace(" if(!event||typeof event.type!=='string')return;\n bodyActivity.on(event,performance.now());", " if(!event||typeof event.type!=='string')return;\n if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}\n bodyActivity.on(event,performance.now());");
 const scriptMatch=html.match(/<script>([\s\S]*)<\/script>/);if(!scriptMatch)throw Error('Approved renderer inline script not found.');
 const hash=createHash('sha256').update(scriptMatch[1]).digest('base64');html=html.replace(/script-src 'sha256-[^']+'/,`script-src 'sha256-${hash}'`);

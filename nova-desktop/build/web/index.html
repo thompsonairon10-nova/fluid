@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Qn04uZ+kP66Bi70W722qvw7CGgfxVVeZJYFQmd8oiTk='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Mnd8y8Ui+irndbHfyeYGt+wFcjiJtZi6eer4rCJql30='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2497,6 +2497,10 @@ const modelsUI=(()=>{
 function copyMessageButton(row){
  const button=document.createElement('button');button.type='button';button.className='copy-message';button.setAttribute('aria-label','Copy message');button.title='Copy message';button.setAttribute('data-copy-message','');row.append(button);return button;
 }
+let transitionAudio=null;
+async function unlockTransitionAudio(){try{const AudioCtor=window.AudioContext||window.webkitAudioContext;if(!AudioCtor)return;transitionAudio??=new AudioCtor();if(transitionAudio.state==='suspended')await transitionAudio.resume()}catch{}}
+function playTransitionSound(kind){if(!transitionAudio||transitionAudio.state!=='running')return;const now=transitionAudio.currentTime;const dissolve=kind==='dissolve';const oscillator=transitionAudio.createOscillator();const gain=transitionAudio.createGain();oscillator.type=dissolve?'sine':'triangle';oscillator.frequency.setValueAtTime(dissolve?620:180,now);oscillator.frequency.exponentialRampToValueAtTime(dissolve?120:760,now+(dissolve?.42:.32));gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.045,now+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+(dissolve?.46:.36));oscillator.connect(gain).connect(transitionAudio.destination);oscillator.start(now);oscillator.stop(now+(dissolve?.48:.38));}
+document.addEventListener('pointerdown',()=>void unlockTransitionAudio(),{passive:true});
 async function copyTranscriptMessage(button){
  const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;const text=content.textContent||'';if(!text)return;
  try{
@@ -2635,6 +2639,7 @@ document.addEventListener('keydown',event=>{if(event.key!=='Escape'||!nativeBusy
 send.addEventListener('click',event=>{if(nativeBusy&&!input.value.trim()){event.preventDefault();stopCurrent();}});
 form.addEventListener('submit',event=>{
  event.preventDefault();
+ void unlockTransitionAudio();
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
  const currentTask=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
  if(nativeBusy){if(currentTask){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'task'});showStatus('Task queued behind the current work.');return;}transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});return;}
@@ -2748,7 +2753,7 @@ function frame(now){
  if(!manual){targetView=running||!animate?{yaw:0,pitch:0}:{yaw:.33*Math.sin(now*.00048),pitch:.15*Math.sin(now*.00039)};}
  view=easeOrbit(view,targetView,animate?.18:1);
  const activeForm=dock.canTransform&&!revealing?(manualDisplay?targetForm:homeMode==='liquid'?35:homeMode==='nova'?33:targetForm):6;
- transition=retargetShape(transition,activeForm);
+ const transitionFrom=transition.to;transition=retargetShape(transition,activeForm);if(transitionFrom!==activeForm)playTransitionSound(activeForm===6||transitionFrom===6?'dissolve':'transform');
  transition.blend=animate?Math.min(1,transition.blend+interval/650):1;
  const mouthActive=dock.canTransform&&!revealing&&(running||holdMouth);
  lip=animate?lip+((mouthActive?1:0)-lip)*.25:(mouthActive?1:0);

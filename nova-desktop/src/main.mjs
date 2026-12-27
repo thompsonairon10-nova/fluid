@@ -6,7 +6,7 @@ import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {appendFileSync,mkdirSync} from 'node:fs';
 import {readdir} from 'node:fs/promises';
-import {homedir} from 'node:os';
+import {homedir,availableParallelism,freemem,totalmem} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {EmbeddedPowers as PowersClient} from './embedded-powers.mjs';
 import {resolveNodeBinary,workerEnv} from './node-bin.mjs';
@@ -53,8 +53,12 @@ function resetVisual(){
 }
 async function normalizeSlashRequest(text){
  const raw=String(text||'').trim();
- const skill=raw.match(/^\/skill\s+([^\s]+)(?:\s+([\s\S]*))?$/i);
- if(skill)return `Use the skill ${skill[1]} for this task.${skill[2]?` ${skill[2]}`:''}`;
+ const skill=raw.match(/^\/skill\s+(.+)$/is);
+ if(skill){
+  const names=await readSkillNames();
+  const found=names.find(name=>skill[1].toLowerCase()===name.toLowerCase()||skill[1].toLowerCase().startsWith(name.toLowerCase()+' '));
+  if(found)return `Use the skill ${found} for this task.${skill[1].slice(found.length).trim()?` ${skill[1].slice(found.length).trim()}`:''}`;
+ }
  const engine=raw.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
  if(!engine)return raw;
  try{
@@ -64,23 +68,84 @@ async function normalizeSlashRequest(text){
   return `Use the ${descriptor.id} engine for this task.${engine[2]?` ${engine[2]}`:''}`;
  }catch{return raw}
 }
+async function readSkillNames(){
+ const names=[];
+ async function walk(dir){for(const item of await readdir(dir,{withFileTypes:true})){if(item.name.startsWith('.'))continue;const path=join(dir,item.name);if(item.isDirectory())await walk(path);else if(item.isFile()&&item.name.toLowerCase().endsWith('.md'))names.push(item.name.slice(0,-3));}}
+ await walk(join(base,'../Nova-Powers-CLI/skills')).catch(()=>{});
+ return [...new Set(names)].sort((a,b)=>b.length-a.length);
+}
+const waiting=[];
+const GiB=1024**3;
+let retry;
+function schedule(){
+ clearTimeout(retry);
+ const capacity=Math.max(1,Math.min(availableParallelism()-1,Math.floor(totalmem()/GiB/3)));
+ while(waiting.length && taskWorkers.size<capacity){
+  if(freemem()<GiB*(1+taskWorkers.size*.5)){
+   retry=setTimeout(schedule,2000);
+   return;
+  }
+  try{startParallelTask(waiting.shift())}
+  catch(error){send({type:'failure',message:error.message})}
+ }
+ if(!waiting.length&&!taskWorkers.size&&!client?.active)send({type:'idle'});
+}
+function stopTasks(){
+ waiting.length=0;
+ clearTimeout(retry);
+ for(const task of taskWorkers.values())task.stop();
+}
 function startParallelTask(text){
  const taskId=`task-${randomUUID()}`;
- const workspace=process.env.NOVA_FLUID_WORKSPACE||join(homedir(),'NovaProjects');
+ const workspace=join(process.env.NOVA_FLUID_WORKSPACE||join(homedir(),'NovaProjects'),taskId);
  const sessionDir=join(app.getPath('userData'),'task-sessions',taskId);
- try{mkdirSync(workspace,{recursive:true});mkdirSync(sessionDir,{recursive:true});}catch{}
+ mkdirSync(workspace,{recursive:true,mode:0o700});mkdirSync(sessionDir,{recursive:true,mode:0o700});
  const bin=resolveNodeBinary();
- const child=spawn(bin,[join(base,'powers-worker.mjs')],{cwd:workspace,env:workerEnv(process.env,{NOVA_FLUID_WORKSPACE:workspace,NOVA_NODE_BIN:bin,NOVA_PROJECTS:workspace,NOVA_FLUID_SESSION_DIR:sessionDir}),stdio:['pipe','pipe','pipe']});
+ const child=spawn(bin,[join(base,'powers-worker.mjs')],{cwd:workspace,env:workerEnv(process.env,{NOVA_FLUID_WORKSPACE:workspace,NOVA_NODE_BIN:bin,NOVA_PROJECTS:workspace,NOVA_FLUID_SESSION_DIR:sessionDir,NOVA_PROJECTS_DIR:workspace,NOVA_AGENT_ID:taskId}),stdio:['pipe','pipe','pipe']});
  const task={id:taskId,child,buffer:'',startedAt:Date.now()};taskWorkers.set(taskId,task);
  a2a.register(taskId,message=>{try{child.stdin.write(JSON.stringify({op:'a2a',message})+'\n');}catch{}});
- const finish=(event)=>{if(taskWorkers.get(taskId)!==task)return;taskWorkers.delete(taskId);a2a.unregister(taskId);if(event)send({...event,taskId});if(!taskWorkers.size&&!client?.active)send({type:'idle'});};
- child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
- child.stdout.on('data',chunk=>{task.buffer+=chunk;let index;while((index=task.buffer.indexOf('\n'))>=0){const line=task.buffer.slice(0,index);task.buffer=task.buffer.slice(index+1);if(!line.trim())continue;let msg;try{msg=JSON.parse(line);}catch{continue}if(msg.op==='event'&&msg.event){if(msg.event.type==='a2a'&&msg.event.message)a2a.send(msg.event.message);else if(msg.event.type!=='idle')send({...msg.event,taskId});continue}if(msg.id&&msg.ok!==undefined){if(msg.ok===false)finish({type:'failure',message:String(msg.error||'Task worker failed').slice(0,300)});else finish(null);}}});
- child.stderr.on('data',chunk=>{const value=String(chunk||'').trim();if(value)send({type:'terminal-output',channel:'stderr',text:value.slice(0,4000),taskId});});
- child.on('error',error=>finish({type:'failure',message:String(error?.message||error).slice(0,300)}));
- child.on('exit',(code,signal)=>{if(taskWorkers.has(taskId))finish({type:'failure',message:`Task worker stopped${code!=null?` with exit code ${code}`:signal?` after ${signal}`:''}.`});});
- child.stdin.write(JSON.stringify({id:randomUUID(),op:'send',text,messages:[],selection:client?.selection||null})+'\n');
- a2a.broadcast(a2aEnvelope({from:'fluid-desktop',type:'agent.ready',taskId,payload:{agentId:taskId,role:'task-worker',startedAt:task.startedAt}}));
+ const requestId=randomUUID();
+ let stopped=false,killTimer;
+ function finish(event){
+  if(stopped)return;
+  stopped=true;
+  a2a.unregister(taskId);
+  if(event)send({...event,taskId});
+  child.stdin.end();
+  child.kill('SIGTERM');
+  killTimer=setTimeout(()=>child.kill('SIGKILL'),1500);
+ }
+ task.stop=()=>finish();
+ child.stdin.on('error',()=>finish({type:'failure',message:'Worker input closed.'}));
+ child.stdout.setEncoding('utf8');
+ child.stdout.on('data',chunk=>{
+  task.buffer+=chunk;
+  let index;
+  while(!stopped&&(index=task.buffer.indexOf('\n'))>=0){
+   const line=task.buffer.slice(0,index);
+   task.buffer=task.buffer.slice(index+1);
+   let msg;
+   try{msg=JSON.parse(line)}catch{continue}
+   if(msg?.op==='peer'&&msg.message&&typeof msg.message==='object'){
+    a2a.send(msg.message);
+   }else if(msg?.op==='peer' && ['started','finished','failed'].includes(msg.status)){
+    a2a.broadcast(a2aEnvelope({from:taskId,type:'agent.status',taskId,payload:{status:msg.status}}));
+   }else if(msg?.op==='event'&&msg.event){
+    if(!['idle','delta','reset','a2a-received'].includes(msg.event.type))send({...msg.event,taskId});
+   }else if(msg?.id===requestId && typeof msg.ok==='boolean'){
+    finish(msg.ok?null:{type:'failure',message:String(msg.error||'Task worker failed').slice(0,300)});
+   }
+  }
+ });
+ child.stderr.on('data',chunk=>{if(!stopped)send({type:'terminal-output',channel:'stderr',text:String(chunk).slice(0,4000),taskId})});
+ child.on('error',error=>finish({type:'failure',message:error.message}));
+ child.on('close',()=>{
+  if(!stopped)finish({type:'failure',message:'Task worker stopped unexpectedly.'});
+  clearTimeout(killTimer);
+  taskWorkers.delete(taskId);
+  schedule();
+ });
+ child.stdin.write(JSON.stringify({id:requestId,op:'send',text,selection:client?.selection||null})+'\n');
  send({type:'state',message:`Task ${taskWorkers.size} is working in its own worker.`,taskId});
  return taskId;
 }
@@ -146,18 +211,8 @@ else{
   ipcMain.handle('powers:slash-catalog',async(e)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
    const {ENGINE_REGISTRY}=await import(join(base,'../Nova-Powers-CLI/nova-engine-registry.mjs'));
-   const skillsRoot=join(base,'../Nova-Powers-CLI/skills');
-   const skills=[];
-   async function walk(dir){
-    for(const item of await readdir(dir,{withFileTypes:true})){
-     if(item.name.startsWith('.'))continue;
-     const path=join(dir,item.name);
-     if(item.isDirectory())await walk(path);
-     else if(item.isFile()&&item.name.toLowerCase().endsWith('.md'))skills.push(item.name.replace(/\.md$/i,''));
-    }
-   }
-   await walk(skillsRoot).catch(()=>{});
-   return {engines:ENGINE_REGISTRY.map(item=>({command:item.id,label:item.title,detail:item.route})),skills:[...new Set(skills)].sort().map(name=>({command:`skill ${name}`,label:name,detail:'Load this skill for the task'}))};
+   const skills=await readSkillNames();
+   return {engines:ENGINE_REGISTRY.map(item=>({command:item.id,label:item.title,detail:item.route})),skills:skills.sort().map(name=>({command:`skill ${name}`,label:name,detail:'Load this skill for the task'}))};
   });
   ipcMain.handle('powers:open-external',async(e,value)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
@@ -173,14 +228,14 @@ else{
   ipcMain.on('powers:request',(event,type,text,lane='task')=>{
    if(event.sender!==win?.webContents||event.senderFrame?.url!==entryURL||event.senderFrame!==win.webContents.mainFrame)return;
    if(type==='status')void client.check();
-   else if(type==='chat'&&lane==='conversation'&&typeof text==='string'&&text.length<=4000){void client.chat(text);}
-   else if(type==='chat'&&lane==='task'&&typeof text==='string'&&text.length<=4000){if(!taskWorkers.size)resetVisual();void normalizeSlashRequest(text).then(request=>startParallelTask(request));}
-   else if(type==='cancel'){resetVisual();for(const task of taskWorkers.values()){a2a.unregister(task.id);try{task.child.kill('SIGTERM');}catch{}}taskWorkers.clear();client.cancel();send({type:'idle'});}
+   else if(type==='chat'&&lane==='conversation'&&typeof text==='string'&&!text.startsWith('/')&&typeof text==='string'&&text.length<=4000){void normalizeSlashRequest(text).then(request=>client.chat(request));}
+   else if(type==='chat'&&(lane==='task'||String(text).startsWith('/'))&&typeof text==='string'&&text.length<=4000){if(!taskWorkers.size)resetVisual();void normalizeSlashRequest(text).then(request=>{waiting.push(request);schedule()});}
+   else if(type==='cancel'){resetVisual();stopTasks();client.cancel();send({type:'idle'});}
   });
   win.on('focus',()=>{if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}});
-  win.on('closed',()=>{resetVisual();for(const task of taskWorkers.values()){a2a.unregister(task.id);try{task.child.kill('SIGTERM');}catch{}}taskWorkers.clear();client.cancel();win=null;});
+  win.on('closed',()=>{resetVisual();stopTasks();client.cancel();win=null;});
   app.on('activate',()=>{if(win&&!win.isDestroyed()){win.show();win.focus();}});
-  app.on('before-quit',()=>{try{client?.cancel();}catch{}});
+  app.on('before-quit',()=>{stopTasks();try{client?.cancel();}catch{}});
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Powers Liquid',submenu:[{role:'quit'}]},{label:'View',submenu:[{role:'togglefullscreen'}]}]));
   void win.loadFile(entry);
  }).catch(error=>reportFatalMainError('Powers Liquid could not start',error));

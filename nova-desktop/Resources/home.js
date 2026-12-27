@@ -121,6 +121,9 @@ function show(i){index=i;elapsed=0;targetForm=heldForm;projection.textContent=en
 // The visual home stays minimal; native Powers owns real chat execution.
 function start(message){entries=chunks(message);if(!entries.length)return false;running=true;manualDisplay=false;manual=false;targetView={yaw:0,pitch:0};last=performance.now();show(0);return true;}
 function buttonState(){const hasDraft=!!input.value.trim();send.disabled=!nativeBusy&&!hasDraft;send.textContent=nativeBusy&&!hasDraft?'Stop':'Send';send.setAttribute('aria-label',nativeBusy&&!hasDraft?'Stop current Powers task':'Send message');}
+let transitionAudio=null;
+async function unlockTransitionAudio(){try{const AudioCtor=window.AudioContext||window.webkitAudioContext;if(!AudioCtor)return;transitionAudio??=new AudioCtor();if(transitionAudio.state==='suspended')await transitionAudio.resume();}catch{}}
+function playTransitionSound(kind){if(!transitionAudio||transitionAudio.state!=='running')return;const now=transitionAudio.currentTime;const dissolve=kind==='dissolve';const oscillator=transitionAudio.createOscillator();const gain=transitionAudio.createGain();oscillator.type=dissolve?'sine':'triangle';oscillator.frequency.setValueAtTime(dissolve?620:180,now);oscillator.frequency.exponentialRampToValueAtTime(dissolve?120:760,now+(dissolve?.42:.32));gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.045,now+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+(dissolve?.46:.36));oscillator.connect(gain).connect(transitionAudio.destination);oscillator.start(now);oscillator.stop(now+(dissolve?.48:.38));}
 function slashCommandText(text){
  const match=String(text||'').trim().match(/^\/([^\s]+(?:\s+[^\s]+)?)\s*(.*)$/s);if(!match)return text;
  const item=slashItems.find(entry=>entry.command.toLowerCase()===match[1].toLowerCase()||entry.command.toLowerCase()===match[1].toLowerCase()+' '+(match[2]||'').split(/\s+/)[0].toLowerCase());
@@ -227,6 +230,7 @@ document.addEventListener('keydown',event=>{if(event.key!=='Escape'||!nativeBusy
 send.addEventListener('click',event=>{if(nativeBusy&&!input.value.trim()){event.preventDefault();stopCurrent();}});
 form.addEventListener('submit',event=>{
  event.preventDefault();
+ void unlockTransitionAudio();
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
  const dispatchText=slashCommandText(value.text);
  const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
@@ -340,7 +344,7 @@ function frame(now){
  if(!manual){targetView=running||!animate?{yaw:0,pitch:0}:{yaw:.33*Math.sin(now*.00048),pitch:.15*Math.sin(now*.00039)};}
  view=easeOrbit(view,targetView,animate?.18:1);
  const activeForm=dock.canTransform&&!revealing?(manualDisplay?targetForm:homeMode==='nova'?33:targetForm):6;
- transition=retargetShape(transition,activeForm);
+ const transitionFrom=transition.to;transition=retargetShape(transition,activeForm);if(transitionFrom!==activeForm)playTransitionSound(activeForm===6||transitionFrom===6?'dissolve':'transform');
  transition.blend=animate?Math.min(1,transition.blend+interval/650):1;
  const mouthActive=dock.canTransform&&!revealing&&(running||holdMouth);
  lip=animate?lip+((mouthActive?1:0)-lip)*.25:(mouthActive?1:0);
