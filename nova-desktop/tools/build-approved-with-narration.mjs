@@ -14,23 +14,6 @@ const marker = 'NOVA_LIVE_NARRATION_ENGINE_V1';
 const bridge = String.raw`
 // ${marker}: behavior bridge only. The approved 3D renderer and layout remain unchanged.
 const narrationSpeechQueue=[];let narrationSpeechDraining=false;
-let lookupSpeech=null;
-function startLookup(event){
- if(muted||lookupSpeech)return;
- showStatus(event.speak);
- const done=speakReply(event.speak);
- lookupSpeech={done,id:seq};
-}
-async function speakAnswer(text){
- const pending=lookupSpeech;
- if(pending){
-   await pending.done;
-   if(lookupSpeech!==pending)return;
-   lookupSpeech=null;
-   if(seq!==pending.id||muted)return;
- }
- return speakReply(text);
-}
 function narrationPlainText(value){return String(value??'').normalize('NFKC').replace(/\`\`\`[\s\S]*?\`\`\`/g,' ').replace(/\`([^\`]*)\`/g,'$1').replace(/https?:\/\/\S+/gi,' web link ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[^\p{L}\p{N}\s.,!?']/gu,' ').replace(/\s+/g,' ').trim().slice(0,900)}
 async function drainNarrationSpeech(){if(narrationSpeechDraining)return;narrationSpeechDraining=true;try{while(narrationSpeechQueue.length&&!muted){await speakReply(narrationSpeechQueue.shift())}}finally{narrationSpeechDraining=false}}
 function speakNarration(text){const clean=narrationPlainText(text);if(clean&&!muted){narrationSpeechQueue.push(clean);void drainNarrationSpeech()}}
@@ -108,8 +91,7 @@ for(const [from,to] of [
 const eventMarker='window.powersNativeEvent=(event)=>{';
 if(!html.includes(eventMarker))throw Error('Approved renderer event bridge marker not found.');
 html=html.replace(eventMarker,bridge+'\n'+eventMarker);
-html=html.replace(eventMarker,eventMarker+"\n if(event?.type==='lookup-start'){startLookup(event);return}\n if(event?.type==='state'||event?.type==='failure'){if(lookupSpeech&&lookupSpeech.id===seq)silence();lookupSpeech=null;}\n")
- .replace('speakReply(event.text);','speakAnswer(event.text);');
+html=html.replace(eventMarker,eventMarker+"\n")
 html=html.replace(" if(!event||typeof event.type!=='string')return;\n bodyActivity.on(event,performance.now());", " if(!event||typeof event.type!=='string')return;\n if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}\n bodyActivity.on(event,performance.now());");
 const scriptMatch=html.match(/<script>([\s\S]*)<\/script>/);if(!scriptMatch)throw Error('Approved renderer inline script not found.');
 const hash=createHash('sha256').update(scriptMatch[1]).digest('base64');html=html.replace(/script-src 'sha256-[^']+'/,`script-src 'sha256-${hash}'`);

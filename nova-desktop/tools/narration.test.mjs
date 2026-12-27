@@ -36,22 +36,6 @@ test('quiet turns never enqueue introductory speech or interrupt replies', () =>
   assert.ok(events[0].speak);
 });
 
-test('a lookup speaks once on tool dispatch without reading private input', () => {
-  const events=[];
-  const session=new NarrationSession({emit:e=>events.push(e)});
-  for(const request of ['Please look up my Android phone model using ADB','what is the weather','open the browser']){
-    session.startTurn(request,{enabled:false});
-    for(const tool of ['run_command','search_web','search_web']){
-      session.onStep({type:'action',tool,input:{cmd:'private input'}});
-    }
-    session.finishTurn({answer:'OK'});
-  }
-  session.setEnabled(false);
-  session.startTurn('weather',{enabled:false});
-  session.onStep({type:'action',tool:'weather'});
-  assert.deepEqual(events.map(e=>e.speak),['Let me check your phone.','Let me look that up.']);
-});
-
 test('narration emits confirmed action, streamed log, and result', () => {
   const events = [];
   const saved = [];
