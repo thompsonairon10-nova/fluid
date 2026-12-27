@@ -91,8 +91,8 @@ export class EmbeddedPowers {
     this.emit({type:'work-start',tool:'launch_app',detail:name});
     const result=await launchGui({tool:'launch_app',app:name},ac.signal);
     this.emit({type:'work-result',tool:'launch_app',ok:result.ok});
-    if(!result.ok||!result.bundle)throw Error(result.error||'No application receipt.');
-    await this.opening({kind:'bundle',target:result.bundle},ac.signal);
+    if(!result.ok||!result.openingTarget)throw Error(result.error||'No application receipt.');
+    await this.opening(result.openingTarget,ac.signal);
     return;
    }
       const run = await loadPowers();
@@ -104,10 +104,19 @@ export class EmbeddedPowers {
 
       const pin=this.selection;
       const inbox = this.a2aInbox.splice(0, this.a2aInbox.length);
-      const routedText = inbox.length ? `${requestText}\n\nVerified A2A worker context:\n${JSON.stringify(inbox).slice(0, 12000)}` : requestText;
+      const guiOpen = process.platform === 'darwin' && /^\s*(?:(?:please\s+)?(?:open(?:\s+up)?|launch|pull\s+up|show\s+me))\s+/i.test(text);
+      const macGuiGuidance = guiOpen
+        ? 'For this macOS GUI open request, use the computer tool with action launch-app and the requested app name or .app path. This specific instruction overrides general advice to use launch_terminal_app for apps. Do not use launch_terminal_app; that opens Terminal and is for terminal programs only.'
+        : '';
+      const routedText = `${inbox.length ? `${requestText}\n\nVerified A2A worker context:\n${JSON.stringify(inbox).slice(0, 12000)}` : requestText}${macGuiGuidance}`;
+      const runMessages = this.messages ? [...this.messages] : undefined;
+      if (guiOpen && runMessages?.[0]?.role === 'system') {
+        runMessages[0] = { ...runMessages[0], content: `${runMessages[0].content || ''}\n\n${macGuiGuidance}` };
+      }
       const answer = await run(routedText, {
         ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
-        messages: this.messages || undefined,
+        messages: runMessages,
+        context: guiOpen && !runMessages ? macGuiGuidance : '',
         signal: ac.signal,
         onConversation: conversation => { this.messages = conversation; },
         onToken: token => {

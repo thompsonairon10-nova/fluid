@@ -16,14 +16,19 @@ const LEASE_MS = 15 * 60 * 1000;
 export function desktopLease(now = Date.now()) {
   try {
     const state = JSON.parse(readFileSync(file, 'utf8'));
-    if (state.owner && Number.isFinite(state.until))
-      return { takenOver: true, until: state.until, inputExpired: state.until <= now };
-    return { takenOver: false };
+    return normalizeDesktopLease(state, now);
   } catch (e) {
     if (e.code === 'ENOENT') return { takenOver: false };
     // An unreadable lease must never enable automation.
     return { takenOver: true, error: 'Desktop control state is unreadable.' };
   }
+}
+export function normalizeDesktopLease(state, now = Date.now()) {
+  if (state?.owner && Number.isFinite(state.until)) {
+    const inputExpired = state.until <= now;
+    return { takenOver: !inputExpired, until: state.until, inputExpired };
+  }
+  return { takenOver: false };
 }
 export function setDesktopTakeover(active, now = Date.now()) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });

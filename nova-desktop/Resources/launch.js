@@ -28,6 +28,9 @@ const APPS=Object.freeze({
  music:{name:'Music',form:27,kind:'native'},
  photos:{name:'Photos',form:28,kind:'native'}
 });
+export function isTaskRequest(text){
+ return /^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(String(text??''));
+}
 export function launchIntent(text){
  const s=String(text??'').trim().toLowerCase().replace(/^(?:hey )?(?:powers|nova)[, ]+/,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  const m=s.match(/^(?:(?:hey powers[, ]+|please +|can you +|could you +|would you +))*(?:open(?: up)?|pull up|launch|show me) +(?:the +)?(.+?)(?: app)?(?: please)?$/);

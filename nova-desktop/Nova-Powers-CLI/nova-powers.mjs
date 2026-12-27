@@ -2666,6 +2666,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (process.platform === 'darwin' && ['status', 'windows', 'focus', 'keys', 'type', 'click', 'screenshot', 'shot', 'scroll', 'ps', 'processes'].includes(action))
       return await macDesktop(action, { ...a, ...act });
     if (process.platform === 'darwin' && ['exec', 'run', 'shell'].includes(action)) return await SisterTools.run_command(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '', shell: '/bin/zsh' });
+    if (process.platform === 'darwin' && action === 'launch-app' && process.env.NOVA_FLUID_APP_DATA_DIR) {
+      const { launchGui } = await import('../src/nova-gui-app.mjs');
+      return await launchGui({ app: act.name || act.app || act.path || act.file }, signal);
+    }
     if (action === 'exec' || action === 'run' || action === 'shell') return await SisterComputer.exec(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '' });
     if (action === 'cmd') return await SisterComputer.cmd(act.cmd || act.command || '');
     if (action === 'ps' || action === 'processes') return await SisterComputer.ps({ filter: act.filter || a.filter || '', sort: act.sort || a.sort, limit: act.limit || a.limit });

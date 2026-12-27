@@ -10,7 +10,7 @@ import {TerminalMirror} from './terminal.js';
 import {shapeCommand,retargetShape} from './shapes.js';
 import {BodyDock,StartupHome,homeCommand} from './dock.js';
 import {overlayCommand} from './overlay.js';
-import {launchIntent,LaunchPrelude} from './launch.js';
+import {launchIntent,LaunchPrelude,isTaskRequest} from './launch.js';
 import {BodyActivity,activityStrength,doubleEscape} from './activity.js';
 const $=id=>document.getElementById(id);
 const meshCanvas=$('liquid-mesh');
@@ -233,7 +233,9 @@ form.addEventListener('submit',event=>{
  void unlockTransitionAudio();
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
  const dispatchText=slashCommandText(value.text);
- const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+ // Computer actions need the task worker so they can reach the real Mac tools.
+ // Ordinary chat stays on the conversation lane and does not gain tool access.
+ const taskRequest=isTaskRequest(value.text);
  if(nativeBusy){
   if(taskRequest){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:dispatchText,lane:'task'});showStatus('Task queued behind the current work.');return;}
   transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:dispatchText,lane:'conversation'});return;
