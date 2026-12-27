@@ -209,16 +209,15 @@ case "apps":
     let manager = FileManager.default
     var found = [[String: String]]()
     var paths = Set<String>()
-    for root in roots {
+    for root in roots where found.count < 500 {
         guard let enumerator = manager.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
                                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-        while let url = enumerator.nextObject() as? URL {
+        while found.count < 500, let url = enumerator.nextObject() as? URL {
             guard url.pathExtension.lowercased() == "app" else { continue }
             enumerator.skipDescendants()
             let name = url.deletingPathExtension().lastPathComponent
             guard (filter.isEmpty || name.lowercased().contains(filter)), paths.insert(url.path).inserted else { continue }
             found.append(["name": name, "path": url.path])
-            if found.count >= 500 { break }
         }
     }
     found.sort { ($0["name"] ?? "").localizedCaseInsensitiveCompare($1["name"] ?? "") == .orderedAscending }
