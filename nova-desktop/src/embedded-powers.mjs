@@ -63,9 +63,9 @@ export class EmbeddedPowers {
       this.pending.clear();
       for (const item of pending) item.reject(new Error('Powers worker stopped.'));
       if (this.active) {
-        this.active = null;
-        this.emit({ type: 'failure', message: 'The build worker stopped. Fluid is still running; send the request again to continue.' });
-        this.emit({ type: 'idle' });
+        // Keep the active controller and request ownership intact. send() has
+        // a bounded replay path below, so a transient worker exit does not
+        // discard the task or force the user to re-enter it.
       }
       if (!this.restarting) {
         this.restarting = true;
@@ -206,8 +206,23 @@ export class EmbeddedPowers {
     const ac = new AbortController();
     this.active = ac;
     this.emit({ type: 'state', message: 'Powers is working…' });
+    let replayedAfterWorkerExit = false;
     try {
-      const result = await this.request('send', { text, messages: this.messages, selection: this.selection });
+      let result;
+      while (true) {
+        try {
+          result = await this.request('send', { text, messages: this.messages, selection: this.selection });
+          break;
+        } catch (error) {
+          const stopped = /Powers worker stopped/i.test(String(error?.message || error));
+          if (!stopped || replayedAfterWorkerExit || ac.signal.aborted) throw error;
+          replayedAfterWorkerExit = true;
+          this.emit({ type: 'state', message: 'The worker stopped briefly. Recovering the active task…' });
+          await new Promise(resolve => setTimeout(resolve, 900));
+          this.active = ac;
+          await this.request('check', {}, 10000);
+        }
+      }
       if (result?.messages) this.messages = result.messages;
       if (result?.selection) this.selection = result.selection;
       this.persist();

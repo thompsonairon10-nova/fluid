@@ -4,7 +4,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {dirname,join} from 'node:path';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-import {appendFileSync,mkdirSync} from 'node:fs';
+import {appendFileSync,mkdirSync,rmSync} from 'node:fs';
 import {readdir} from 'node:fs/promises';
 import {homedir,availableParallelism,freemem,totalmem} from 'node:os';
 import {randomUUID} from 'node:crypto';
@@ -107,10 +107,12 @@ function startParallelTask(text){
  a2a.register(taskId,message=>{try{child.stdin.write(JSON.stringify({op:'a2a',message})+'\n');}catch{}});
  const requestId=randomUUID();
  let stopped=false,killTimer;
+ let keepWorkspace=true;
  function finish(event){
   if(stopped)return;
   stopped=true;
   a2a.unregister(taskId);
+  keepWorkspace=Boolean(event);
   if(event)send({...event,taskId});
   child.stdin.end();
   child.kill('SIGTERM');
@@ -144,6 +146,7 @@ function startParallelTask(text){
   if(!stopped)finish({type:'failure',message:'Task worker stopped unexpectedly.'});
   clearTimeout(killTimer);
   taskWorkers.delete(taskId);
+  if(!keepWorkspace){try{rmSync(workspace,{recursive:true,force:true});}catch(error){logLine(`workspace cleanup failed task=${taskId} error=${error.message}`);}}
   schedule();
  });
  child.stdin.write(JSON.stringify({id:requestId,op:'send',text,selection:client?.selection||null})+'\n');

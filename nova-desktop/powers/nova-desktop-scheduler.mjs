@@ -29,7 +29,11 @@ export async function scheduleCreate(name, options = {}) {
   const trigger = String(options.trigger || 'interval').toLowerCase() === 'daily' ? 'daily' : 'interval'; const intervalSeconds = Math.max(60, Math.min(604800, Number(options.intervalSeconds || options.interval || 3600) || 3600)); let hour = 9, minute = 0;
   if (options.at) { const match = String(options.at).match(/^(\d{1,2}):(\d{2})$/); if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return { ok: false, error: 'Daily time must use HH:MM.' }; hour = Number(match[1]); minute = Number(match[2]); }
   const old = read(id); const record = { id, name: String(name).trim(), command, args: String(options.args || ''), trigger, intervalSeconds, hour, minute, enabled: true, createdAt: old?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() }; write(record);
-  const launched = await bootstrap(record); return launched.ok ? { ok: true, schedule: record } : { ok: false, error: launched.output || 'launchd rejected the schedule.', schedule: record };
+  const launched = await bootstrap(record);
+  if (launched.ok) return { ok: true, schedule: record };
+  try { unlinkSync(recordPath(id)); } catch { /* already absent */ }
+  try { unlinkSync(plistPath(id)); } catch { /* already absent */ }
+  return { ok: false, error: launched.output || 'launchd rejected the schedule.' };
 }
 export function scheduleList() { mkdirSync(DIR, { recursive: true, mode: 0o700 }); return readdirSync(DIR).filter(file => file.endsWith('.json')).map(file => { try { return JSON.parse(readFileSync(join(DIR, file), 'utf8')); } catch { return null; } }).filter(Boolean); }
 export async function scheduleDelete(name) { requireMac(); const id = safeId(name); const result = await bootout(id); try { unlinkSync(recordPath(id)); } catch (error) { if (error.code !== 'ENOENT') return { ok: false, error: error.message }; } return { ...result, deleted: id }; }

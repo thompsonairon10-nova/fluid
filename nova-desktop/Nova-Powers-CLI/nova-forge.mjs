@@ -13,7 +13,9 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { exec } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolveAdb } from './nova-adb-path.mjs';
 
 const STORE = join(homedir(), '.nova-cli');
 const SKILLS_DIR = join(STORE, 'skills');
@@ -21,7 +23,19 @@ const MEDIA_DIR = join(STORE, 'media');
 mkdirSync(SKILLS_DIR, { recursive: true });
 mkdirSync(MEDIA_DIR, { recursive: true });
 
-const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB_PATH = resolveAdb();
+const execFileAsync = promisify(execFile);
+async function runFile(file, args, options = {}) {
+  try {
+    const result = await execFileAsync(file, args, { windowsHide: true, maxBuffer: 8 * 1024 * 1024, ...options });
+    return { ok: true, stdout: String(result.stdout || ''), stderr: String(result.stderr || '') };
+  } catch (error) {
+    return { ok: false, stdout: String(error.stdout || ''), stderr: String(error.stderr || ''), error: error.message };
+  }
+}
+async function pushToPhone(localPath, remotePath) {
+  return runFile(ADB_PATH, ['push', localPath, remotePath], { timeout: 120000 });
+}
 
 export const SisterForge = {
   // 1. Generate Images in any style
@@ -36,8 +50,8 @@ export const SisterForge = {
       const buffer = Buffer.from(await res.arrayBuffer());
       writeFileSync(outPath, buffer);
       // Auto-sync image to phone storage
-      exec(`"${ADB_PATH}" push "${outPath}" /sdcard/Pictures/ 2>/dev/null`);
-      return { ok: true, path: outPath, msg: `Image generated and synced to phone: ${name}` };
+      const sync = await pushToPhone(outPath, '/sdcard/Pictures/');
+      return sync.ok ? { ok: true, path: outPath, msg: `Image generated and synced to phone: ${name}` } : { ok: false, path: outPath, error: `Image generated, but phone sync failed: ${sync.stderr || sync.error}` };
     } catch (e) {
       return { ok: false, error: e.message };
     }
@@ -46,17 +60,10 @@ export const SisterForge = {
   // 2. Video Processing & Builder (FFmpeg)
   async build_video(audioPath, imagePath, outFilename) {
     const out = join(MEDIA_DIR, outFilename || `vid_${Date.now()}.mp4`);
-    const cmd = `ffmpeg -loop 1 -i "${imagePath}" -i "${audioPath}" -c:v libx264 -tune stillimage -c:a aac -b:a 192k -pix_fmt yuv420p -shortest "${out}" -y`;
-    return new Promise((resolve) => {
-      exec(cmd, (err, stdout, stderr) => {
-        if (!err) {
-          exec(`"${ADB_PATH}" push "${out}" /sdcard/Movies/ 2>/dev/null`);
-          resolve({ ok: true, path: out, msg: `Video built and synced to phone: ${out}` });
-        } else {
-          resolve({ ok: false, error: stderr || err.message });
-        }
-      });
-    });
+    const built = await runFile('ffmpeg', ['-loop', '1', '-i', imagePath, '-i', audioPath, '-c:v', 'libx264', '-tune', 'stillimage', '-c:a', 'aac', '-b:a', '192k', '-pix_fmt', 'yuv420p', '-shortest', out, '-y']);
+    if (!built.ok) return { ok: false, error: built.stderr || built.error };
+    const sync = await pushToPhone(out, '/sdcard/Movies/');
+    return sync.ok ? { ok: true, path: out, msg: `Video built and synced to phone: ${out}` } : { ok: false, path: out, error: `Video built, but phone sync failed: ${sync.stderr || sync.error}` };
   },
 
   // 3. Document Forge (All writing styles: Technical, Executive, Narrative, Legal, Academic)
@@ -70,13 +77,14 @@ export const SisterForge = {
     // If PDF or DOCX requested, convert with Pandoc
     if (format === 'docx' || format === 'pdf' || format === 'html') {
       const outDoc = join(MEDIA_DIR, `${slug}.${format}`);
-      await new Promise((r) => exec(`pandoc "${mdPath}" -o "${outDoc}"`, () => r()));
-      exec(`"${ADB_PATH}" push "${outDoc}" /sdcard/Documents/ 2>/dev/null`);
-      return { ok: true, path: outDoc, msg: `Document forged in ${style} style: ${slug}.${format}` };
+      const converted = await runFile('pandoc', [mdPath, '-o', outDoc]);
+      if (!converted.ok) return { ok: false, error: converted.stderr || converted.error };
+      const sync = await pushToPhone(outDoc, '/sdcard/Documents/');
+      return sync.ok ? { ok: true, path: outDoc, msg: `Document forged in ${style} style: ${slug}.${format}` } : { ok: false, path: outDoc, error: `Document forged, but phone sync failed: ${sync.stderr || sync.error}` };
     }
 
-    exec(`"${ADB_PATH}" push "${mdPath}" /sdcard/Documents/ 2>/dev/null`);
-    return { ok: true, path: mdPath, msg: `Document forged: ${slug}.md` };
+    const sync = await pushToPhone(mdPath, '/sdcard/Documents/');
+    return sync.ok ? { ok: true, path: mdPath, msg: `Document forged: ${slug}.md` } : { ok: false, path: mdPath, error: `Document forged, but phone sync failed: ${sync.stderr || sync.error}` };
   },
 
   // 4. Knowledge-to-Skill Harvester (GitHub / Web / YouTube -> SKILL.md)
@@ -96,7 +104,7 @@ export const SisterForge = {
     } else if (sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')) {
       // Pull transcript/metadata via yt-dlp
       rawContent = await new Promise((resolve) => {
-        exec(`yt-dlp --skip-download --write-auto-sub --sub-format json3 --convert-subs srt -o "${join(MEDIA_DIR, 'harvest_tmp')}" "${sourceUrl}" 2>&1`, (err, out) => {
+        execFile('yt-dlp', ['--skip-download', '--write-auto-sub', '--sub-format', 'json3', '--convert-subs', 'srt', '-o', join(MEDIA_DIR, 'harvest_tmp'), sourceUrl], { maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
           // Try subtitle file first
           const srtPath = join(MEDIA_DIR, 'harvest_tmp.en.srt');
           if (existsSync(srtPath)) {
@@ -104,7 +112,7 @@ export const SisterForge = {
             resolve(raw.slice(0, 8000));
           } else {
             // Fallback: get video description + title
-            exec(`yt-dlp --skip-download --print "%(title)s\n%(description)s" "${sourceUrl}" 2>&1`, (e2, o2) => {
+            execFile('yt-dlp', ['--skip-download', '--print', '%(title)s\n%(description)s', sourceUrl], { maxBuffer: 2 * 1024 * 1024 }, (e2, o2) => {
               resolve(o2 ? o2.slice(0, 8000) : `YouTube Source: ${sourceUrl}`);
             });
           }
@@ -145,8 +153,12 @@ ${rawContent.slice(0, 3000)}
     writeFileSync(skillPath, skillMarkdown, 'utf8');
 
     // 5. Cross-Device Brain Sync: PUSH TO NOVA ON PHONE
-    exec(`"${ADB_PATH}" shell mkdir -p /sdcard/Nova/skills/${skillName} 2>/dev/null`);
-    exec(`"${ADB_PATH}" push "${skillPath}" /sdcard/Nova/skills/${skillName}/SKILL.md 2>/dev/null`);
+    const safeSkillName = String(skillName).replace(/[^a-zA-Z0-9_.-]/g, '_');
+    const remoteDir = `/sdcard/Nova/skills/${safeSkillName}`;
+    const created = await runFile(ADB_PATH, ['shell', 'mkdir', '-p', remoteDir], { timeout: 120000 });
+    if (!created.ok) return { ok: false, skillPath, error: created.stderr || created.error };
+    const synced = await pushToPhone(skillPath, `${remoteDir}/SKILL.md`);
+    if (!synced.ok) return { ok: false, skillPath, error: synced.stderr || synced.error };
 
     return {
       ok: true,
@@ -158,8 +170,9 @@ ${rawContent.slice(0, 3000)}
   // 6. Cross-Device Brain Sync (Everything Sister Learns Goes to Nova)
   async sync_all_to_nova() {
     console.log('\n[*] Syncing all Sister skills, tools, and memory to Nova on phone...');
-    exec(`"${ADB_PATH}" push "${SKILLS_DIR}/" /sdcard/Nova/skills/ 2>/dev/null`);
-    exec(`"${ADB_PATH}" push "${STORE}/config.json" /sdcard/Nova/config.json 2>/dev/null`);
-    return { ok: true, msg: 'Full brain sync to Nova complete.' };
+    const skills = await pushToPhone(`${SKILLS_DIR}/`, '/sdcard/Nova/skills/');
+    if (!skills.ok) return { ok: false, error: skills.stderr || skills.error };
+    const config = await pushToPhone(join(STORE, 'config.json'), '/sdcard/Nova/config.json');
+    return config.ok ? { ok: true, msg: 'Full brain sync to Nova complete.' } : { ok: false, error: config.stderr || config.error };
   }
 };

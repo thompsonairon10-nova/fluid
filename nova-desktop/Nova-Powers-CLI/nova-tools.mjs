@@ -48,6 +48,24 @@ ensureUserPath();
 
 const ADB_PATH = resolveAdb();
 
+function commandArgs(input) {
+  const text = String(input || '').trim();
+  const args = [];
+  let value = '', quote = null, escaped = false;
+  for (const char of text) {
+    if (escaped) { value += char; escaped = false; continue; }
+    if (char === '\\' && quote !== "'") { escaped = true; continue; }
+    if (quote) { if (char === quote) quote = null; else value += char; continue; }
+    if (char === '"' || char === "'") { quote = char; continue; }
+    if (/\s/.test(char)) { if (value) { args.push(value); value = ''; } continue; }
+    value += char;
+  }
+  if (escaped) value += '\\';
+  if (quote) throw new Error('ADB command has an unmatched quote.');
+  if (value) args.push(value);
+  return args;
+}
+
 // Platform default shell for exec(): PowerShell on Windows, the user's
 // login shell ($SHELL) elsewhere, falling back to /bin/sh.
 export function defaultShell() {
@@ -1025,23 +1043,17 @@ export const SisterTools = {
   // 5. open_browser (All browsers supported, real GUI)
   async open_browser(url, browser = 'default') {
     const targetUrl = url || 'https://www.youtube.com';
+    let parsed;
+    try { parsed = new URL(String(targetUrl)); } catch { return { ok: false, error: 'open_browser requires a valid URL.' }; }
+    if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: 'open_browser only allows HTTP and HTTPS URLs.' };
     const b = String(browser).toLowerCase();
-    const devNull = process.platform === 'win32' ? 'nul' : '/dev/null';
-    let cmd;
-    if (process.platform === 'darwin') cmd = `open "${targetUrl}"`;
-    else if (process.platform === 'win32') {
-      cmd = `start "${targetUrl}"`;
-      if (b.includes('edge')) cmd = `start msedge "${targetUrl}"`;
-      else if (b.includes('firefox')) cmd = `start firefox "${targetUrl}"`;
-      else if (b.includes('brave')) cmd = `start brave "${targetUrl}"`;
-      else if (b.includes('opera')) cmd = `start opera "${targetUrl}"`;
-      else if (b.includes('chrome')) cmd = `start chrome "${targetUrl}"`;
-      else cmd = `start chrome "${targetUrl}" 2>/dev/null || start msedge "${targetUrl}" 2>/dev/null || start "${targetUrl}"`;
-    } else cmd = `xdg-open "${targetUrl}"`;
-
-    exec(cmd);
-    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>${devNull}`);
-    return { ok: true, msg: `Launched ${targetUrl} in ${browser}` };
+    const hostArgs = process.platform === 'darwin' ? ['open', String(targetUrl)] : process.platform === 'win32' ? [b.includes('edge') ? 'msedge' : b.includes('firefox') ? 'firefox' : b.includes('brave') ? 'brave' : b.includes('chrome') ? 'chrome' : 'start', String(targetUrl)] : [String(targetUrl)];
+    const host = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'cmd.exe' : 'xdg-open';
+    const finalHostArgs = process.platform === 'win32' ? ['/c', 'start', '', ...hostArgs.slice(hostArgs[0] === 'start' ? 1 : 0)] : hostArgs;
+    const hostResult = await new Promise(resolve => execFile(host, finalHostArgs, { windowsHide: true }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    const phoneResult = await new Promise(resolve => execFile(ADB_PATH, ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', String(targetUrl)], { timeout: 30000, windowsHide: true }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    if (hostResult.error && phoneResult.error) return { ok: false, error: String(phoneResult.stderr || hostResult.stderr || hostResult.error.message) };
+    return { ok: true, msg: `Launched ${targetUrl} in ${browser}`, phone: !phoneResult.error };
   },
 
   // 6. search_web — multi-backend: DDG html bot-blocks often, so try
@@ -1241,11 +1253,12 @@ export const SisterTools = {
 
   // 7. adb_action
   async adb_action(subcmd) {
-    return new Promise((resolve) => {
-      exec(`"${ADB_PATH}" ${subcmd}`, { timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 * 8 }, (err, stdout, stderr) => {
-        resolve({ ok: !err, output: (stdout || stderr || (err ? err.message : '')).trim() });
-      });
-    });
+    try {
+      const args = commandArgs(subcmd);
+      if (!args.length) return { ok: false, error: 'adb_action needs an ADB subcommand.' };
+      const result = await new Promise(resolve => execFile(ADB_PATH, args, { timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 * 8 }, (err, stdout, stderr) => resolve({ err, stdout, stderr })));
+      return { ok: !result.err, output: (result.stdout || result.stderr || (result.err ? result.err.message : '')).trim() };
+    } catch (error) { return { ok: false, error: error.message }; }
   },
 
   // 8. list_skills
