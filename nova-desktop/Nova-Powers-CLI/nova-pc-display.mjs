@@ -8,7 +8,6 @@ import { homedir, tmpdir } from 'node:os';
 import { desktopLease, setDesktopTakeover, ownerDesktopInput, desktopAccess } from './nova-desktop-control.mjs';
 
 const execFileAsync = promisify(execFile);
-const ffmpeg = 'C:\\Users\\Watson\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.0.2-full_build\\bin\\ffmpeg.exe';
 const store = join(homedir(), '.nova-cli');
 // Use the existing display authentication and listener configuration unchanged.
 const pairing = JSON.parse(readFileSync(join(store, 'pairing.json'), 'utf8'));
@@ -21,11 +20,8 @@ async function captureJpeg() {
   capturePromise = (async () => {
     const target = join(tmpdir(), `nova-pc-${process.pid}.jpg`);
     try {
-      if (process.platform === 'darwin') {
-        await execFileAsync('/usr/sbin/screencapture', ['-x','-D','1','-t','jpg',target], { timeout:20000 });
-      } else if (process.platform === 'win32') {
-        await execFileAsync(ffmpeg, ['-hide_banner','-loglevel','error','-f','gdigrab','-framerate','1','-i','desktop','-frames:v','1','-vf','scale=1440:-1','-q:v','8','-y',target], { windowsHide:true, timeout:20000 });
-      } else throw Error('Unsupported desktop');
+      if (process.platform !== 'darwin') throw Error('Mac desktop capture is available on macOS only.');
+      await execFileAsync('/usr/sbin/screencapture', ['-x','-D','1','-t','jpg',target], { timeout:20000 });
       const image = readFileSync(target);
       if (image.length < 100) throw Error('Empty capture');
       return image;

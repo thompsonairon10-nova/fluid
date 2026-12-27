@@ -108,12 +108,6 @@ async function opencodeView() {
 
 // ---------- processes / apps ----------
 function processList() {
-  if (process.platform === 'win32') {
-    try {
-      const out = run('powershell.exe', ['-NoProfile', '-Command', "Get-Process | Select-Object Id,ProcessName,@{n='CPU';e={[math]::Round($_.CPU,1)}},@{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB)}} | Sort-Object MemMB -Descending | Select-Object -First 60 | ConvertTo-Csv -NoTypeInformation"], { timeout: 20000 });
-      return out.trim().split(/\r?\n/).slice(1).map(l => { const c = l.split(','); return { pid: Number(c[0]), comm: c[1] || '', cpu: c[2] || '', memMB: c[3] || '' }; }).filter(p => p.pid);
-    } catch { return []; }
-  }
   try {
     const out = run('/bin/ps', ['-eo', 'pid,ppid,tty,%cpu,%mem,etime,comm']);
     return out.trim().split('\n').slice(1).map(l => {
@@ -144,7 +138,7 @@ function repoStates() {
   for (const repo of REPOS) {
     if (!existsSync(join(repo, '.git'))) continue;
     try {
-      const out = run(process.platform === 'win32' ? 'git.exe' : 'git', ['-C', repo, 'status', '--porcelain=v1', '-b'], { timeout: 20000 });
+      const out = run('git', ['-C', repo, 'status', '--porcelain=v1', '-b'], { timeout: 20000 });
       const lines = out.trim().split('\n').filter(Boolean);
       states.push({ repo: basename(repo), branchLine: clip(lines[0] || '', 140), changedFiles: Math.max(0, lines.length - 1) });
     } catch (e) { states.push({ repo: basename(repo), error: clip(e?.message || e, 140) }); }
@@ -248,7 +242,7 @@ function renderMd(s) {
   L.push('## How Sister helps from here', '',
     '- Read the transcript above, then do the fix yourself (same files/tools you already have): edit, run, verify.',
     '- Leave a note for the other app/owner: `node cli/nova-shoulder.mjs note "…"` → shoulder/nova-notes.md (picked up next turn; no mid-turn injection exists).',
-    '- Plain GUI terminal with no transcript: `shot` screencapture (best-effort, needs Screen Recording permission), or computer tool windows/screenshot on Windows.',
+    '- Plain GUI terminal with no transcript: `shot` screencapture (best-effort, needs Screen Recording permission).',
     '- Stuck app: `kill <pid> --confirm` (exact pid from `apps`; system/self refused; verified afterwards).',
     '');
   return L.join('\n');
@@ -335,13 +329,8 @@ async function watchLoop(intervalMs) {
 
 // ---------- kill (guarded) ----------
 function procComm(pid) {
-  try {
-    if (process.platform === 'win32') {
-      const out = run('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).ProcessName`], { timeout: 10000 });
-      return out.trim();
-    }
-    return run('/bin/ps', ['-p', String(pid), '-o', 'comm=']).trim();
-  } catch { return ''; }
+  try { return run('/bin/ps', ['-p', String(pid), '-o', 'comm=']).trim(); }
+  catch { return ''; }
 }
 function doKill(args) {
   const pid = Number(args[0]);
@@ -364,10 +353,8 @@ function doKill(args) {
   const procGone = (p) => {
     try { process.kill(p, 0); } catch { return true; }
     try {
-      if (process.platform !== 'win32') {
-        const st = run('/bin/ps', ['-p', String(p), '-o', 'state=']).trim();
-        if (!st || st.startsWith('Z')) return true;
-      }
+      const st = run('/bin/ps', ['-p', String(p), '-o', 'state=']).trim();
+      if (!st || st.startsWith('Z')) return true;
     } catch { return true; }
     return false;
   };
@@ -423,7 +410,7 @@ try {
     console.log(existsSync(p) ? readFileSync(p, 'utf8') : '(no shoulder notes yet — Sister: `note <text>` to leave one)');
   } else if (mode === 'shot') {
     ensureOut();
-    if (process.platform !== 'darwin') { console.log(JSON.stringify({ ok: false, error: 'shot (screencapture) is macOS-only here; on Windows use the computer tool screenshot action.' })); process.exit(2); }
+    if (process.platform !== 'darwin') { console.log(JSON.stringify({ ok: false, error: 'This Nova Desktop runtime supports macOS only.' })); process.exit(2); }
     const out = join(OUT, `screen-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
     try {
       run('/usr/sbin/screencapture', ['-x', out], { timeout: 20000 });

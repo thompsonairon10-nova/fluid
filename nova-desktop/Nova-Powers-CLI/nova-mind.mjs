@@ -20,6 +20,7 @@ import {
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
+import { resolveAdb } from './nova-adb-path.mjs';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -230,16 +231,7 @@ function slug(text) {
   return String(text || 'note').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'note';
 }
 function adbBinary() {
-  const candidates = [
-    process.env.ADB,
-    join(homedir(), 'platform-tools', 'adb'),
-    join(STORE, 'platform-tools', 'adb'),
-    join(STORE, 'platform-tools', 'adb.exe'),
-    join(STORE, 'platform-tools', 'platform-tools', 'adb.exe'),
-    join(homedir(), 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
-    'C:\\platform-tools\\adb.exe',
-  ].filter(Boolean);
-  return candidates.find(p => existsSync(p)) || 'adb';
+  return resolveAdb();
 }
 function adb(args, { timeout = 25_000 } = {}) {
   return new Promise(resolve => {

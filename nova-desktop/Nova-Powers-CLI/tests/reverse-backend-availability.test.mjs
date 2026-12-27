@@ -6,7 +6,9 @@ import { selectBackend, checkCompatibility, getBackendStatus } from '../nova-rev
 
 test('reverse backend inventory reports actual installed and unavailable states', () => {
   const backends = refreshBackendDiscovery();
-  assert.ok(backends.length >= 16);
+  assert.ok(backends.length >= 13, 'all supported Mac/Linux reverse backends must remain discoverable');
+  assert.equal(backends.some(item => ['dnspy', 'pe-bear', 'x64dbg'].includes(item.id)), false,
+    'Windows-only reverse tools are not part of the Nova Desktop runtime');
   for (const backend of backends) {
     assert.ok(['verified', 'installed', 'unavailable', 'unsupported', 'license-required'].includes(backend.status), backend.id);
     if (backend.status === 'verified') assert.ok(backend.version, `${backend.id} is verified only with version evidence`);

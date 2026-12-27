@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {desktopLease} from './nova-desktop-control.mjs';
+import {macDesktop} from './nova-macos-desktop.mjs';
 const run=promisify(execFile);
 const bundles=new Map(Object.entries({
  'calculator':'com.apple.calculator','system settings':'com.apple.systempreferences',
@@ -24,4 +25,21 @@ export async function launchGui(act,signal,dispatch=run,leaseState=desktopLease)
  const args=bundle?['-b',bundle]:['-a',name];
  try{await dispatch('/usr/bin/open',args,{timeout:8000,signal});return {ok:true,app:name,bundle:bundle||null,openingTarget,verified:false,summary:'Launch requested. Verify the foreground window.'}}
  catch{return {ok:false,app:name,error:'macOS could not open the requested app.'}}
+}
+export async function openMacUrl(raw,signal,dispatch=run,leaseState=desktopLease,browserResolver=()=>macDesktop('default-browser')){
+ const lease=leaseState();
+ if(lease.takenOver)return {ok:false,error:'The owner currently controls the Mac. Return control to Nova before opening a browser page.'};
+ let url;
+ try{
+  const value=String(raw??'').trim();
+  url=new URL(/^www\./i.test(value)||!/^https?:\/\//i.test(value)?`https://${value}`:value);
+  if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password||url.href.length>2048)return {ok:false,error:'Enter a valid public HTTP or HTTPS address.'};
+ }catch{return {ok:false,error:'Enter a valid public HTTP or HTTPS address.'};}
+ if(signal?.aborted)return {ok:false,error:'Cancelled before opening the browser page.'};
+ try{
+  const browser=await browserResolver();
+  if(!browser?.ok||typeof browser.path!=='string'||!browser.path.startsWith('/'))return {ok:false,error:browser?.error||'macOS could not identify the default web browser.'};
+  await dispatch('/usr/bin/open',['-a',browser.path,url.toString()],{timeout:8000,signal});
+  return {ok:true,url:url.toString(),browser:browser.path,verified:false,summary:'Sent the page to the default visible macOS browser.'};
+ }catch{return {ok:false,url:url.toString(),error:'macOS could not open the requested browser page.'};}
 }

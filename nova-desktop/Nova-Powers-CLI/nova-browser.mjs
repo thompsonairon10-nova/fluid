@@ -2,8 +2,8 @@
 /**
  * SisterBrowser - full browser automation for local Nova.
  *
- * Playwright (playwright-core) driving the Edge that is already
- * installed on this PC, so there is no 300 MB browser download. A
+ * Playwright (playwright-core) driving a browser installed on this Mac,
+ * so there is no 300 MB browser download. A
  * single live browser/context/page is kept between calls, so Nova can
  * click, type, wait, read and screenshot the same tab across turns.
  *
@@ -19,14 +19,10 @@ import { SisterMind } from './nova-mind.mjs';
 const HEADLESS = /^(1|true|yes)$/i.test(String(process.env.NOVA_BROWSER_HEADLESS || 'false'));
 const DEFAULT_TIMEOUT = Number(process.env.NOVA_BROWSER_TIMEOUT || 20_000);
 const MAX_TEXT = 40_000;
-const LOCAL = process.env.LOCALAPPDATA || '';
-const PF = 'C:\\Program Files';
-const PF86 = 'C:\\Program Files (x86)';
-
 /**
  * Every engine Nova can drive.
  *  - chromium/firefox/webkit: Playwright's own downloads (`playwright install`)
- *  - chrome/edge/brave: the browsers already installed on this PC (Chromium
+ *  - chrome/edge/brave/opera: browsers already installed on this Mac (Chromium
  *    channels, so no extra download)
  *  - system-firefox: a stock Firefox install (only works when it is the
  *    Playwright-patched build; the error says so plainly otherwise)
@@ -37,23 +33,23 @@ const ENGINES = {
   webkit: { kind: 'webkit', label: 'Playwright WebKit', bundled: true },
   chrome: {
     kind: 'chromium', label: 'Google Chrome', channel: 'chrome',
-    paths: [`${LOCAL}\\Google\\Chrome\\Application\\chrome.exe`, `${PF}\\Google\\Chrome\\Application\\chrome.exe`, `${PF86}\\Google\\Chrome\\Application\\chrome.exe`, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+    paths: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', `${homedir()}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`],
   },
   edge: {
     kind: 'chromium', label: 'Microsoft Edge', channel: 'msedge',
-    paths: [`${PF86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${PF}\\Microsoft\\Edge\\Application\\msedge.exe`, `${LOCAL}\\Microsoft\\Edge\\Application\\msedge.exe`, '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+    paths: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', `${homedir()}/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge`],
   },
   brave: {
     kind: 'chromium', label: 'Brave', channel: 'brave',
-    paths: [`${PF}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${PF86}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${LOCAL}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`],
+    paths: ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', `${homedir()}/Applications/Brave Browser.app/Contents/MacOS/Brave Browser`],
   },
   opera: {
     kind: 'chromium', label: 'Opera',
-    paths: [`${LOCAL}\\Programs\\Opera\\opera.exe`, `${PF}\\Opera\\opera.exe`, `${PF86}\\Opera\\opera.exe`, `${LOCAL}\\Programs\\Opera GX\\opera.exe`],
+    paths: ['/Applications/Opera.app/Contents/MacOS/Opera', `${homedir()}/Applications/Opera.app/Contents/MacOS/Opera`, '/Applications/Opera GX.app/Contents/MacOS/Opera'],
   },
   'system-firefox': {
     kind: 'firefox', label: 'Firefox (installed)', stock: true,
-    paths: [`${PF}\\Mozilla Firefox\\firefox.exe`, `${PF86}\\Mozilla Firefox\\firefox.exe`, `${LOCAL}\\Mozilla Firefox\\firefox.exe`],
+    paths: ['/Applications/Firefox.app/Contents/MacOS/firefox', `${homedir()}/Applications/Firefox.app/Contents/MacOS/firefox`],
   },
 };
 
@@ -64,7 +60,7 @@ function bundledRoot() {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'ms-playwright');
   if (process.platform === 'linux') return join(homedir(), '.cache', 'ms-playwright');
-  return join(LOCAL, 'ms-playwright');
+  return join(homedir(), 'Library', 'Caches', 'ms-playwright');
 }
 
 function bundledInstalled(name) {
@@ -101,7 +97,7 @@ function resolveEngine(name) {
   return want;
 }
 
-let selectedEngine = String(process.env.NOVA_BROWSER_ENGINE || 'edge').toLowerCase();
+let selectedEngine = String(process.env.NOVA_BROWSER_ENGINE || 'chromium').toLowerCase();
 
 function cap(text) {
   const s = String(text || '');

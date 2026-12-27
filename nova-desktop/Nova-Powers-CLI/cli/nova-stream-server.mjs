@@ -513,8 +513,6 @@ function tailscaleExeCandidates() {
   const out = [];
   if (process.env.TAILSCALE_EXE) out.push(process.env.TAILSCALE_EXE);
   out.push('tailscale');
-  if (process.env.ProgramFiles) out.push(process.env.ProgramFiles + '\\Tailscale\\tailscale.exe');
-  out.push('C:\\Program Files\\Tailscale\\tailscale.exe');
   return [...new Set(out)];
 }
 function runTailscaleJson(args) {

@@ -94,7 +94,7 @@ function journal(entry) {
   fs.appendFileSync(path.join(STORE,'events.jsonl'),JSON.stringify({at:new Date().toISOString(),...entry})+'\n');
 }
 function npmCmd() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  return 'npm';
 }
 
 export const NovaSelfHeal = {
@@ -201,7 +201,7 @@ export const NovaSelfHeal = {
     const syntaxOk = checks.every(c => c.ok);
     let installResult = null;
     if (install) {
-      const r = spawnSync(npmCmd(), ['install'], { cwd: ROOT, encoding:'utf8', timeout: 10*60*1000, windowsHide:true, shell: process.platform === 'win32' });
+      const r = spawnSync(npmCmd(), ['install'], { cwd: ROOT, encoding:'utf8', timeout: 10*60*1000 });
       installResult = { ok: r.status === 0, status: r.status, output: ((r.stdout||'') + (r.stderr||'')).trim().slice(-4000) };
     }
     const result = { ok: syntaxOk && (installResult ? installResult.ok : true), root: ROOT, syntaxOk, filesChecked: checks.length, reused: checks.filter(c=>c.cached).length, failures: checks.filter(c=>!c.ok), install: installResult };

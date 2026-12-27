@@ -18,12 +18,10 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { exec, spawn } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { resolveAdb } from './nova-adb-path.mjs';
 
-const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
-const BUILD_TOOLS = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\build-tools\\36.0.0';
-const KEYSTORE = 'C:\\Users\\Watson\\NovaCLI\\workshop\\nova-release.jks';
 const STORE = join(homedir(), '.nova-cli');
 mkdirSync(STORE, { recursive: true });
 
@@ -32,14 +30,18 @@ const CY = '\x1b[36m', GR = '\x1b[32m', YL = '\x1b[33m', RD = '\x1b[31m', MG = '
 
 function runShell(cmd) {
   return new Promise((resolve) => {
-    exec(cmd, { shell: 'powershell.exe', maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
+    exec(cmd, { shell: '/bin/zsh', maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: (stdout || stderr || '').trim() });
     });
   });
 }
 
 async function runAdb(subcmd) {
-  return await runShell(`& "${ADB_PATH}" ${subcmd}`);
+  const command = String(subcmd || '').trim();
+  const args = command === 'devices' ? ['devices'] : ['shell', command];
+  return await new Promise(resolve => execFile(resolveAdb(), args, { timeout: 30_000, maxBuffer: 10 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+    resolve({ ok: !err, out: String(err ? stderr || stdout || err.message : stdout || '').trim() });
+  }));
 }
 
 // -------------------------------------------------------------
@@ -93,7 +95,7 @@ export async function slaySamsungPhoneProblems() {
 
   console.log(`${CY}[*] Neutralizing Samsung background throttles & phantom process killer...${R}`);
   for (const cmd of fixes) {
-    await runAdb(`shell ${cmd} 2>$null`);
+    await runAdb(cmd);
   }
 
   console.log(`${GR}✓ [DONE] Level 5 Phone Armor Applied!${R}`);

@@ -1,6 +1,6 @@
 // Canonical Powers tool names and descriptions used by the CLI and phone command picker.
 export const TOOL_CATALOG = [
-  ['run_command', 'Run a PowerShell/CMD command on this PC (cmd, optional cwd/timeout). One-shot commands only, not interactive TUIs.'],
+  ['run_command', 'Run a shell command on this Mac (cmd, optional cwd/timeout). One-shot commands only, not interactive TUIs.'],
   ['read_file', 'Read a file (path, optional startLine/endLine)'],
   ['read_window', 'Read a window/section of a large file (path + lines)'],
   ['write_file', 'Create/overwrite a file (path, content; preview:true for diff only)'],
@@ -22,7 +22,7 @@ export const TOOL_CATALOG = [
   ['phone_link', 'Task/action to phone Nova over live link (action: status/pairing/task/tap/swipe/type/shot/shell; text)'],
   ['phone_workshop', 'PC phone workshop (action: status/build/verify/install)'],
   ['droid_phone', 'Droid phone MCP control (action: status/tools/call; name + arguments for call)'],
-  ['computer', 'Full PC control (action: exec/ps/kill/services/registry/net/disk/screenshot/windows/keys/click/audio/env/power/apps; live operation semantic or semantic-press with explicit approval, frame/control; untrusted labels)'],
+  ['computer', 'Mac control (action: exec/ps/kill/services/net/disk/screenshot/windows/keys/click/audio/env/power/apps; live operation semantic or semantic-press with explicit approval, frame/control; untrusted labels)'],
   ['browser', 'Playwright browser automation (action: open/click/fill/text/shot/evaluate/run flow...)'],
   ['antigravity', 'Google Antigravity agent via agy CLI (action: status|ask|new|send|metadata; prompt, conversation/session, model, mode plan|accept-edits|auto, sandbox default true, timeoutMs). ask/send/new need approval.'],
   ['opencode', 'OpenCode agent CLI (action: status|ask|new|send|metadata; prompt, session, title, model, archived, timeoutMs). ask/send/new need approval.'],

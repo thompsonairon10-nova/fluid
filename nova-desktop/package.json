@@ -3,6 +3,7 @@
   "version": "2.13.0",
   "private": true,
   "type": "module",
+  "os": ["darwin"],
   "main": "src/main.mjs",
   "description": "NOVA Powers standalone desktop",
   "engines": {

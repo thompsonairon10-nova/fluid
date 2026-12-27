@@ -18,6 +18,7 @@ import http from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assessFreshnessCached, describeRuntimeFreshness } from './nova-runtime-version.mjs';
 import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
+import { resolveAdb } from './nova-adb-path.mjs';
 
 const STORE     = join(homedir(), '.nova-cli');
 const HERE      = dirname(fileURLToPath(import.meta.url));
@@ -26,15 +27,7 @@ const BRAIN_DIR = join(STORE, 'shared_brain');
 mkdirSync(TOOLS_DIR, { recursive: true });
 mkdirSync(BRAIN_DIR, { recursive: true });
 
-const ADB     = process.platform === 'win32'
-  ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
-  : (process.env.ADB_PATH || 'adb');
-const PYTHON  = 'python'; // Codex bundle retired — project verification runs through Nova Powers (MCP/stream), not its Python core
-const BUNDLE  = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\nova-runtime-bundle';
-const CRT     = join(BUNDLE, 'nova-runtime.crt');
-const KEY_SSL = join(BUNDLE, 'nova-runtime.key');
-const KS      = 'C:\\Users\\Watson\\NovaCLI\\workshop\\nova-release.jks';
-const TOOLS   = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\build-tools\\36.0.0';
+const ADB = resolveAdb();
 
 const R = '\x1b[0m', B = '\x1b[1m', D = '\x1b[2m';
 const CY = '\x1b[36m', GR = '\x1b[32m', YL = '\x1b[33m', RD = '\x1b[31m', MG = '\x1b[35m';
@@ -63,7 +56,7 @@ function sh(cmd) {
   return new Promise(resolve => {
     const finish = (e, o, s) => resolve({ ok: !e, out: (o || s || (e ? e.message : '')).trim(), error: typeof e?.code === 'string' ? e.code : null });
     try {
-      exec(cmd, { shell: process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'), maxBuffer: 1024 * 1024 * 10 }, finish);
+      exec(cmd, { shell: process.env.SHELL || '/bin/sh', maxBuffer: 1024 * 1024 * 10 }, finish);
     } catch (e) {
       resolve({ ok:false, out:e?.message || String(e), error:e?.code || 'EXEC_FAILED' });
     }
@@ -157,16 +150,8 @@ async function proactiveGuardCoreOnce() {
   if (brain.resurrecting) return;
   brain.resurrecting = true;
   try {
-    await sh(`powershell -NoProfile -Command "Start-Process powershell -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \'%USERPROFILE%\\.nova-cli\\startup\\start-nova-powers.ps1\' -WindowStyle Hidden"`);
-    setTimeout(async () => {
-      const ok = await probeCoreHealth();
-      if (ok) {
-        brain.coreAlive = true;
-        proactiveReport("Nova Powers was restarted automatically. MCP and the phone link are live again.");
-        await speakToNova("Nova Powers has been restarted. MCP and the phone link are live again.");
-      }
-      brain.resurrecting = false;
-    }, 4000);
+    brain.resurrecting = false;
+    return;
   } catch {
     brain.resurrecting = false;
   }
@@ -314,7 +299,7 @@ export async function evolveTool(toolName, codeContent, description = '') {
   memWrite(`evolved_tool_${name}`, { path: toolFile, description });
 
   // 4. Best-effort sync to phone so Nova has it too (silent if no ADB).
-  const devNull = process.platform === 'win32' ? 'nul' : '/dev/null';
+  const devNull = '/dev/null';
   try {
     exec(`"${ADB}" shell mkdir -p /sdcard/Nova/evolved_tools 2>${devNull}`);
     exec(`"${ADB}" push "${toolFile}" /sdcard/Nova/evolved_tools/${name}.mjs 2>${devNull}`);

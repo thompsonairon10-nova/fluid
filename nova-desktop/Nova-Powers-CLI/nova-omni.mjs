@@ -3,7 +3,7 @@
  * NOVA OMNI-POWER HOST ENGINE (LOCAL SISTER TOOLS)
  * 
  * Gives Sister / Nova direct access to local host tools:
- * - run_command (PowerShell / CMD / Bash execution)
+ * - run_command (macOS shell execution)
  * - read_file (high-capacity chunked read)
  * - write_file & edit_file (atomic surgical edits)
  * - open_browser (opens actual Chrome/default browser with full URLs, no playwright restrictions)
@@ -16,15 +16,13 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { exec, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { resolveAdb } from './nova-adb-path.mjs';
 
-const ADB_PATH = process.platform === 'win32'
-  ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
-  : (process.env.ADB_PATH || 'adb');
+const ADB_PATH = resolveAdb();
 const STORE = join(homedir(), '.nova-cli');
 
-// Platform default shell for exec(): PowerShell on Windows, $SHELL elsewhere.
+// Nova Desktop runs shell commands on macOS. Phone commands use ADB directly.
 function defaultShell() {
-  if (process.platform === 'win32') return 'powershell.exe';
   return process.env.SHELL || '/bin/sh';
 }
 
@@ -75,30 +73,15 @@ export const OmniTools = {
   async open_browser(url, browserName = null) {
     const targetUrl = url || 'https://www.youtube.com';
     const target = browserName ? browserName.toLowerCase() : null;
-
-    let launchCmd = '';
-    if (process.platform === 'darwin') launchCmd = `open "${targetUrl}"`;
-    else if (process.platform !== 'win32') launchCmd = `xdg-open "${targetUrl}"`;
-    else if (target === 'edge' || target === 'msedge') {
-      launchCmd = `start msedge "${targetUrl}"`;
-    } else if (target === 'firefox') {
-      launchCmd = `start firefox "${targetUrl}"`;
-    } else if (target === 'brave') {
-      launchCmd = `start brave "${targetUrl}"`;
-    } else if (target === 'opera') {
-      launchCmd = `start opera "${targetUrl}"`;
-    } else if (target === 'chrome' || target === 'google chrome') {
-      launchCmd = `start chrome "${targetUrl}"`;
-    } else {
-      // Default: tries Chrome first, falls back to Edge, then Windows default protocol handler
-      launchCmd = `start chrome "${targetUrl}" 2>/dev/null || start msedge "${targetUrl}" 2>/dev/null || start "${targetUrl}"`;
-    }
-
-    // Execute on PC
-    exec(launchCmd);
-
-    // Also dispatch to connected phone if attached
-    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>${process.platform === 'win32' ? 'nul' : '/dev/null'}`);
+    let parsed;
+    try { parsed = new URL(String(targetUrl)); } catch { return { ok:false, error:'open_browser requires a valid URL.' }; }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return { ok:false, error:'Use a public HTTP or HTTPS URL.' };
+    if (process.platform !== 'darwin') return { ok:false, error:'Browser control is available on macOS only.' };
+    const browserApp = ({ chrome:'Google Chrome', edge:'Microsoft Edge', brave:'Brave Browser', firefox:'Firefox', safari:'Safari' })[target];
+    let hostError = null;
+    await new Promise(resolve => execFile('/usr/bin/open', browserApp ? ['-a', browserApp, parsed.toString()] : [parsed.toString()], { timeout:8000 }, error => { hostError = error; resolve(); }));
+    if (hostError) return { ok:false, error:'macOS could not open the requested browser.' };
+    execFile(ADB_PATH, ['shell','am','start','-a','android.intent.action.VIEW','-d',parsed.toString()], { timeout:30000 }, () => {});
 
     const chosen = target || 'default browser';
     return { ok: true, msg: `Opened ${targetUrl} in ${chosen} on PC (and Phone if attached).` };
@@ -154,7 +137,7 @@ async function callLLM(messages, maxTokens = 1200) {
 }
 
 const SYSTEM_PROMPT = `You are Sister, equipped with Nova's local host tools:
-- run_command: Execute any shell/PowerShell command on the PC
+- run_command: Execute shell commands on this Mac
 - read_file: Read any file on the system
 - write_file: Create or modify files
 - open_browser: Open actual Chrome/default browser with any URL (NO Playwright required)

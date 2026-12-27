@@ -93,7 +93,7 @@ async function importGenerated(capability) {
 }
 
 function which(bin) {
-  const result = spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { encoding: 'utf8', timeout: 3000 });
+  const result = spawnSync('/usr/bin/which', [bin], { encoding: 'utf8', timeout: 3000 });
   return result.status === 0 ? String(result.stdout || '').trim().split(/\r?\n/)[0] : '';
 }
 

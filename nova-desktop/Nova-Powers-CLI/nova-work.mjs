@@ -16,15 +16,14 @@ export function inventory(root = process.cwd()) {
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.value;
   const dirs = [path.join(root,'node_modules','.bin'), ...(process.env.PATH || '').split(path.delimiter)];
-  const suffixes = process.platform === 'win32' ? ['.cmd','.exe','.bat'] : [''];
   const value = Object.fromEntries(Object.entries(tools).map(([role, name]) => {
-    const found = dirs.some(dir => suffixes.some(ext => {
+    const found = dirs.some(dir => {
       try {
-        const file = path.join(dir, name + ext);
+        const file = path.join(dir, name);
         fs.accessSync(file, fs.constants.X_OK);
         return fs.statSync(file).isFile();
       } catch { return false; }
-    }));
+    });
     return [role, found ? name : 'missing ' + name];
   }));
   if (cache.size >= 8) cache.clear();

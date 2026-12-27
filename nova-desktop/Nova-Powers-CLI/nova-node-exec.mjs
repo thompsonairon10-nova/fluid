@@ -18,7 +18,7 @@ function candidateNodes() {
   const home = homedir();
   const fromEnv = [process.env.NOVA_NODE_BIN, process.env.NODE_BINARY, process.env.npm_node_execpath].filter(Boolean);
   const pathDirs = String(process.env.PATH || '').split(delimiter).filter(Boolean);
-  const named = pathDirs.map(dir => join(dir, process.platform === 'win32' ? 'node.exe' : 'node'));
+  const named = pathDirs.map(dir => join(dir, 'node'));
   return [
     ...fromEnv,
     ...named,

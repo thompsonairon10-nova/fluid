@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 const ROOT = process.env.NOVA_PROJECTS || join(homedir(), 'NovaProjects');
 const MAX_LOG = 24_000;
 const servers = new Map(); // dir -> { child, port, logs, startedAt, script }
-const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const npmCmd = 'npm';
 
 function projectDir(name) {
   const raw = String(name || '').trim();
@@ -36,7 +36,7 @@ function write(dir, rel, body) {
 
 function run(cmd, args, { cwd, timeout = 300_000 } = {}) {
   return new Promise(resolve => {
-    const child = spawn(cmd, args, { cwd, shell: process.platform === 'win32', windowsHide: true });
+    const child = spawn(cmd, args, { cwd });
     let out = '';
     const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, timeout);
     child.stdout?.on('data', d => { out += d.toString(); });
@@ -303,7 +303,7 @@ export const SisterAppForge = {
       return { ok: true, dir, port: existing.port, output: `Already running on http://localhost:${existing.port}` };
     }
     const child = spawn(npmCmd, ['run', script, '--', '--port', String(port)], {
-      cwd: dir, shell: process.platform === 'win32', windowsHide: true,
+      cwd: dir,
       env: { ...process.env, PORT: String(port) },
     });
     const entry = { child, port: Number(port), logs: '', startedAt: Date.now(), script };

@@ -40,8 +40,7 @@ def _check_binaries():
 
 
 def _check_file_permissions(path: Path) -> None:
-    # Native Windows mode bits do not describe NTFS ACLs. WSL Linux homes do.
-    if os.name == 'nt' or platform.system() == 'Windows' or str(path) in _PERM_WARNED:
+    if str(path) in _PERM_WARNED:
         return
     try:
         if path.stat().st_mode & 0o044:
@@ -107,15 +106,6 @@ def _install_hint_linux(missing):
     return '\n'.join(hints)
 
 
-def _install_hint_windows(missing):
-    hints = []
-    if 'ffmpeg' in _brew_pkg(missing):
-        hints.append('winget install --id Gyan.FFmpeg --exact')
-    if 'yt-dlp' in missing:
-        hints.extend(['winget install --id yt-dlp.yt-dlp --exact', 'winget install --id DenoLand.Deno --exact'])
-    return '\n'.join(hints) + '\nReopen your terminal/agent after PATH changes.'
-
-
 def _probe(cmd):
     try:
         result = run_text(cmd, timeout=20)
@@ -177,7 +167,7 @@ def _status(detailed=False):
             'deno': _which('deno'), 'node': _which('node'),
             'ejs': 'unknown (inspect the owning yt-dlp installation; no network probe)',
             'impersonation': _probe([ytdlp, '--ignore-config', '--list-impersonate-targets']) if ytdlp else None,
-            'update_hint': 'Update the owning package: brew upgrade yt-dlp; pipx upgrade yt-dlp; or winget upgrade --id yt-dlp.yt-dlp --exact. Verify the executable path above.',
+            'update_hint': 'Update the owning package with brew or pipx. Verify the executable path above.',
         }
     return result
 
@@ -219,7 +209,7 @@ def cmd_install(backend=None, detail=None, engine=None):
             if not ok or _check_binaries():
                 return 2
         else:
-            print(_install_hint_windows(missing) if system == 'Windows' else _install_hint_linux(missing), file=sys.stderr)
+            print(_install_hint_linux(missing), file=sys.stderr)
             return 2
     _scaffold_env()
     if detail:
@@ -237,7 +227,7 @@ def cmd_install(backend=None, detail=None, engine=None):
 
 
 def _ensure_uv():
-    name = 'uv.exe' if platform.system() == 'Windows' else 'uv'
+    name = 'uv'
     installed = _which('uv')
     fallback = Path.home() / '.local' / 'bin' / name
     if installed or fallback.is_file():
@@ -247,8 +237,6 @@ def _ensure_uv():
         if not _which('brew'):
             raise SystemExit('WhisperX setup needs uv. Install Homebrew from https://brew.sh, then rerun setup.')
         _install_step(['brew', 'install', 'uv'], 'Install uv')
-    elif system == 'Windows':
-        _install_step(['powershell', '-NoProfile', '-ExecutionPolicy', 'ByPass', '-c', 'irm https://astral.sh/uv/install.ps1 | iex'], 'Install uv')
     elif system == 'Linux':
         # Fetch first: a failed curl must not be hidden by a successful empty sh.
         with tempfile.TemporaryDirectory(prefix='watch-uv-') as temporary:
@@ -267,7 +255,7 @@ def install_whisperx():
     from local_whisperx import settings, transcribe_audio
     print('[setup] Local WhisperX: requires 3 GB free disk, 8 GB RAM, a 64-bit CPU, and network access for setup. '
           'Downloads about 1 GB of packages plus the 464 MB small model. macOS Apple Silicon is verified; '
-          'Intel macOS, Linux, Windows, and CUDA installs are untested.', file=sys.stderr, flush=True)
+          'Intel macOS, Linux, and CUDA installs are untested.', file=sys.stderr, flush=True)
     if not _which('ffmpeg'):
         raise SystemExit('Install FFmpeg first, then rerun setup.py --install-whisperx.')
     cfg = settings()
@@ -276,9 +264,8 @@ def install_whisperx():
     uv = _ensure_uv()
     venv = Path.home() / '.cache' / 'watch' / 'whisperx-venv'
     sentinel = venv / '.deps-ok'
-    windows = platform.system() == 'Windows'
-    python = venv / ('Scripts/python.exe' if windows else 'bin/python')
-    executable = venv / ('Scripts/whisperx.exe' if windows else 'bin/whisperx')
+    python = venv / 'bin/python'
+    executable = venv / 'bin/whisperx'
     ready = sentinel.is_file() and python.is_file() and executable.is_file()
     if not ready:
         if venv.is_symlink():
@@ -287,7 +274,7 @@ def install_whisperx():
             shutil.rmtree(venv)  # Only this fixed, installer-owned environment.
         venv.parent.mkdir(parents=True, exist_ok=True)
         _install_step([uv, 'venv', str(venv), '--python', '3.12'], 'Create WhisperX Python 3.12 environment')
-        if platform.system() in ('Linux', 'Windows'):
+        if platform.system() == 'Linux':
             _install_step([uv, 'pip', 'install', '--python', python, 'torch==2.8.0', 'torchaudio==2.8.0',
                            '--index-url', 'https://download.pytorch.org/whl/cpu'], 'Install CPU PyTorch wheels')
         _install_step([uv, 'pip', 'install', '--python', python, f'whisperx=={WHISPERX_VERSION}'], 'Install WhisperX')

@@ -15,24 +15,19 @@ import { join, dirname, delimiter } from 'node:path';
 
 const BACKENDS = [
   // id,       label,              binaries to try,                    free?,   platform
-  { id: 'rea', label: 'REA Static Diagnostic', bins: ['rea'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'die', label: 'Detect It Easy', bins: ['diec', 'detect-it-easy', 'die'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'floss', label: 'FLOSS', bins: ['floss'], free: true, platforms: ['darwin', 'linux', 'win32'] },
+  { id: 'rea', label: 'REA Static Diagnostic', bins: ['rea'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'die', label: 'Detect It Easy', bins: ['diec', 'detect-it-easy', 'die'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'floss', label: 'FLOSS', bins: ['floss'], free: true, platforms: ['darwin', 'linux'] },
   { id: 'binwalk', label: 'Binwalk', bins: ['binwalk'], free: true, platforms: ['darwin', 'linux'] },
-  { id: 'jadx', label: 'JADX', bins: ['jadx'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'ghidra', label: 'Ghidra', bins: ['ghidra'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'rizin', label: 'Rizin', bins: ['rizin'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'cutter', label: 'Cutter', bins: ['cutter'], free: true, platforms: ['darwin', 'linux', 'win32'] },
+  { id: 'jadx', label: 'JADX', bins: ['jadx'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'ghidra', label: 'Ghidra', bins: ['ghidra'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'rizin', label: 'Rizin', bins: ['rizin'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'cutter', label: 'Cutter', bins: ['cutter'], free: true, platforms: ['darwin', 'linux'] },
   { id: 'lldb', label: 'LLDB', bins: ['lldb'], free: true, platforms: ['darwin', 'linux'] },
   { id: 'gdb', label: 'GDB', bins: ['gdb'], free: true, platforms: ['darwin', 'linux'] },
   { id: 'pwndbg', label: 'Pwndbg', bins: ['pwndbg'], free: true, platforms: ['linux'] },
-  { id: 'frida', label: 'Frida', bins: ['frida'], free: true, platforms: ['darwin', 'linux', 'win32'] },
-  { id: 'dnspy', label: 'dnSpyEx', bins: ['dnspy'], free: true, platforms: ['win32', 'linux'] },
-  { id: 'pe-bear', label: 'PE-bear', bins: ['pe-bear'], free: true, platforms: ['win32', 'linux'] },
-  // x64dbg is free and open-source (GPLv3) — Windows-only, so it is
-  // unsupported (not license-required) on this platform.
-  { id: 'x64dbg', label: 'x64dbg', bins: ['x64dbg'], free: true, platforms: ['win32'] },
-  { id: 'imhex', label: 'ImHex', bins: ['imhex'], free: true, platforms: ['darwin', 'linux', 'win32'], probeVersion: false, appPlist: join(homedir(), '.local', 'lib', 'ImHex.app', 'Contents', 'Info.plist'), automation: 'gui-app (limited CLI automation)' },
+  { id: 'frida', label: 'Frida', bins: ['frida'], free: true, platforms: ['darwin', 'linux'] },
+  { id: 'imhex', label: 'ImHex', bins: ['imhex'], free: true, platforms: ['darwin', 'linux'], probeVersion: false, appPlist: join(homedir(), '.local', 'lib', 'ImHex.app', 'Contents', 'Info.plist'), automation: 'gui-app (limited CLI automation)' },
 ];
 
 const STORE = join(homedir(), '.nova-cli');

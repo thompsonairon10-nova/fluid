@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { getWorkshopSigningEnvironment } from './nova-lineage-forge.mjs';
+import { resolveAdb } from './nova-adb-path.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = process.env.NOVA_PHONE_SOURCE
@@ -14,15 +15,11 @@ const WORKSHOP = process.env.NOVA_WORKSHOP_DIR ? path.resolve(process.env.NOVA_W
 const APK = path.join(SOURCE, 'build', 'Nova-parity-dev.apk');
 const KEYSTORE = path.join(WORKSHOP, 'nova-release.jks');
 const CERTIFICATE = path.join(WORKSHOP, 'nova-cert.x509.pem');
-const IS_WIN = process.platform === 'win32';
 const SDK = process.env.ANDROID_SDK_ROOT ||
   process.env.ANDROID_HOME ||
-  (IS_WIN ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk' : path.join(homedir(), 'Library', 'Android', 'sdk'));
-const ADB = path.join(SDK, 'platform-tools', IS_WIN ? 'adb.exe' : 'adb');
-const BASH_CANDIDATES = [
-  process.env.NOVA_GIT_BASH,
-  ...(IS_WIN ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe'] : ['/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash'])
-].filter(Boolean);
+  path.join(homedir(), 'Library', 'Android', 'sdk');
+const ADB = resolveAdb();
+const BASH_CANDIDATES = ['/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash'];
 
 function toolchainPath() {
   if (process.env.NOVA_TOOLCHAIN) return path.resolve(process.env.NOVA_TOOLCHAIN);
@@ -30,13 +27,6 @@ function toolchainPath() {
   if (fs.existsSync(workshopToolchain)) return workshopToolchain;
   const workspaceToolchain = path.join(homedir(), 'workspace', 'nova-apk', 'toolchain');
   return fs.existsSync(workspaceToolchain) ? workspaceToolchain : workshopToolchain;
-}
-
-function bashPath(value) {
-  if (process.platform !== 'win32') return value;
-  const resolved = path.resolve(value).replace(/\\/g, '/');
-  const drive = resolved.match(/^([A-Za-z]):(.*)$/);
-  return drive ? `/${drive[1].toLowerCase()}${drive[2]}` : resolved;
 }
 
 function buildBlockers(toolchain = toolchainPath()) {
@@ -61,10 +51,7 @@ function runProcess(command, args, options = {}) {
     let stdout = '';
     let stderr = '';
     let settled = false;
-    const child = spawn(command, args, {
-      windowsHide: true,
-      ...options
-    });
+    const child = spawn(command, args, options);
     const finish = result => {
       if (settled) return;
       settled = true;
@@ -117,7 +104,7 @@ async function build(bakedRouterKey, openCodeConsoleKey = process.env.NOVA_BAKED
   const blockers = buildBlockers(toolchain);
   const missing = [];
   if (!fs.existsSync(script)) missing.push(`Phone source build script is missing: ${script}`);
-  if (!bash) missing.push('bash is missing; install Git for Windows or set NOVA_GIT_BASH (macOS: /bin/bash expected).');
+  if (!bash) missing.push('bash is missing; macOS /bin/bash is required.');
   if (!fs.existsSync(KEYSTORE)) missing.push(`PC workshop keystore is missing: ${KEYSTORE}`);
   if (blockers.length) missing.push(`The compatible Android build toolchain is incomplete (${blockers.map(file => path.relative(toolchain, file)).join(', ')}).`);
   if (!bakedRouterKey) missing.push('The source build gate requires the configured app provider key; it was not read from the build environment.');
@@ -132,12 +119,12 @@ async function build(bakedRouterKey, openCodeConsoleKey = process.env.NOVA_BAKED
   const env = {
     ...process.env,
     ...signing,
-    NOVA_TOOLCHAIN: bashPath(toolchain),
-    NOVA_KEYSTORE: bashPath(KEYSTORE),
+    NOVA_TOOLCHAIN: toolchain,
+    NOVA_KEYSTORE: KEYSTORE,
     NOVA_BAKED_KEY_OPENROUTER: bakedRouterKey,
     NOVA_BAKED_KEY_OPENCODE: openCodeConsoleKey
   };
-  const result = await runProcess(bash, [bashPath(script)], { cwd: SOURCE, env });
+  const result = await runProcess(bash, [script], { cwd: SOURCE, env });
   const output = tail(`${result.stdout}${result.stderr}`);
   const safeOutput = [bakedRouterKey, openCodeConsoleKey]
     .filter(Boolean)
@@ -171,7 +158,7 @@ async function verify() {
 
   const result = await runProcess(
     bash,
-    ['-c', 'exec "$1" verify --verbose --print-certs "$2"', 'nova-workshop', bashPath(signer), bashPath(APK)]
+    ['-c', 'exec "$1" verify --verbose --print-certs "$2"', 'nova-workshop', signer, APK]
   );
   const output = `${result.stdout}${result.stderr}`;
   if (!result.ok) return { ok: false, error: 'APK signature verification failed.', output: tail(output) };
@@ -199,7 +186,7 @@ async function verify() {
     return { ok: false, error: `Android SDK build-tools could not be read: ${error.message}` };
   }
   const aapt = buildTools
-    .map(directory => path.join(directory, IS_WIN ? 'aapt.exe' : 'aapt'))
+    .map(directory => path.join(directory, 'aapt'))
     .find(file => fs.existsSync(file));
   if (!aapt) return { ok: false, error: `Android SDK aapt was not found under ${buildToolsRoot}.` };
   const packageResult = await runProcess(aapt, ['dump', 'badging', APK]);

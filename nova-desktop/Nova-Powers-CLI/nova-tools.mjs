@@ -22,7 +22,7 @@ import { nodeExecutable, nodeEnv } from './nova-node-exec.mjs';
 // Ensure the per-user bin dirs exist on PATH at module load so every
 // tool (doctor, discovery, child processes) sees them. Idempotent.
 export function ensureUserPath() {
-  const sep = process.platform === 'win32' ? ';' : ':';
+  const sep = ':';
   const parts = String(process.env.PATH || '').split(sep).filter(Boolean);
   const candidates = [
     join(homedir(), '.local', 'bin'),
@@ -66,10 +66,8 @@ function commandArgs(input) {
   return args;
 }
 
-// Platform default shell for exec(): PowerShell on Windows, the user's
-// login shell ($SHELL) elsewhere, falling back to /bin/sh.
+// Nova Desktop is a macOS host. Phone commands use ADB separately.
 export function defaultShell() {
-  if (process.platform === 'win32') return 'powershell.exe';
   return process.env.SHELL || '/bin/sh';
 }
 
@@ -429,96 +427,11 @@ export const SisterTools = {
   async find_app(name) {
     const raw = String(name || '').trim();
     if (!raw) return { ok: false, error: 'find_app needs a program name.' };
-    const found = [];
-    const searched = [];
-    const push = (path, via) => {
-      const s = String(path);
-      if (!found.some(f => f.path.toLowerCase() === s.toLowerCase())) found.push({ path: s, via });
-    };
-    if (process.platform === 'darwin') {
-      const found = [];
-      const dirs = String(process.env.PATH || '').split(':').filter(Boolean);
-      const candidates = [raw, ...dirs.map(dir => join(dir, raw)), join('/Applications', raw.endsWith('.app') ? raw : raw + '.app'), join(homedir(), 'Applications', raw.endsWith('.app') ? raw : raw + '.app')];
-      for (const path of candidates) {
-        if (existsSync(path) && !found.some(item => item.path === path)) found.push({ path, via: 'macOS path' });
-      }
-      return { ok: found.length > 0, found, searched: ['PATH', '/Applications', '~/Applications'] };
-    }
-    const base = raw.replace(/\.[a-z0-9]+$/i, '');
-    const exts = String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.PS1;.COM').split(';').map(s => s.trim()).filter(Boolean);
-    const candidates = [...new Set([raw, ...exts.map(e => base + e.toLowerCase()), ...exts.map(e => base + e)])];
-    // 1) PATH scan (what Get-Command / where.exe would find)
-    for (const dir of String(process.env.PATH || '').split(';').filter(Boolean)) {
-      for (const cand of candidates) {
-        try { const full = join(dir, cand); if (existsSync(full)) push(full, 'PATH'); } catch {}
-      }
-    }
-    searched.push('PATH');
-    // 2) exact path given?
-    try { if (existsSync(raw)) push(raw, 'exact path'); } catch {}
-    const exeNames = new Set(candidates.map(c => c.toLowerCase()));
-    const walk = (dir, depth) => {
-      if (depth < 0 || found.length >= 12) return;
-      let entries = [];
-      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const ent of entries) {
-        try {
-          if (ent.isDirectory()) {
-            if (!ent.name.startsWith('.')) walk(join(dir, ent.name), depth - 1);
-          } else if (exeNames.has(ent.name.toLowerCase())) {
-            push(join(dir, ent.name), 'install folders');
-          }
-        } catch {}
-        if (found.length >= 12) return;
-      }
-    };
-    // 3) per-app install roots (fast, bounded)
-    const localApp = process.env.LOCALAPPDATA || '';
-    const appRoots = [
-      join(localApp, base),
-      join(localApp, 'Programs', base),
-      join(process.env.APPDATA || '', base),
-    ].filter(Boolean);
-    for (const r of appRoots) {
-      try { if (existsSync(r)) { searched.push(r); walk(r, 4); } } catch {}
-    }
-    // 4) generic install roots: only descend into dirs whose name matches
-    if (!found.length) {
-      const generic = [join(localApp, 'Programs'), 'C:\\Program Files', 'C:\\Program Files (x86)', join(process.env.APPDATA || '', 'Programs')].filter(Boolean);
-      for (const root of generic) {
-        let top = [];
-        try { top = readdirSync(root, { withFileTypes: true }); } catch { continue; }
-        searched.push(root);
-        for (const ent of top) {
-          try {
-            if (ent.isDirectory() && ent.name.toLowerCase().includes(base.toLowerCase())) walk(join(root, ent.name), 3);
-            else if (!ent.isDirectory() && exeNames.has(ent.name.toLowerCase())) push(join(root, ent.name), 'install folders');
-          } catch {}
-          if (found.length >= 12) break;
-        }
-        if (found.length >= 12) break;
-      }
-    }
-    // 5) shortcuts (Desktop / Start Menu) with a matching name
-    const shortcutRoots = [
-      join(process.env.USERPROFILE || '', 'Desktop'),
-      join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
-      'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs',
-    ].filter(Boolean);
-    const walkShortcuts = (dir, depth) => {
-      if (depth < 0 || found.length >= 12) return;
-      let entries = [];
-      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const ent of entries) {
-        try {
-          if (ent.isDirectory()) walkShortcuts(join(dir, ent.name), depth - 1);
-          else if (/\.lnk$/i.test(ent.name) && ent.name.toLowerCase().includes(base.toLowerCase())) push(join(dir, ent.name), 'shortcut');
-        } catch {}
-        if (found.length >= 12) return;
-      }
-    };
-    for (const r of shortcutRoots) { try { if (existsSync(r)) walkShortcuts(r, 3); } catch {} }
-    return { ok: found.length > 0, app: raw, found, searched };
+    if (process.platform !== 'darwin') return { ok: false, error: 'App discovery is available in the macOS desktop runtime only.' };
+    const dirs = String(process.env.PATH || '').split(':').filter(Boolean);
+    const candidates = [raw, ...dirs.map(dir => join(dir, raw)), join('/Applications', raw.endsWith('.app') ? raw : raw + '.app'), join(homedir(), 'Applications', raw.endsWith('.app') ? raw : raw + '.app')];
+    const found = [...new Set(candidates.filter(path => existsSync(path)))].map(path => ({ path, via: 'macOS path' }));
+    return { ok: found.length > 0, app: raw, found, searched: ['PATH', '/Applications', '~/Applications'] };
   },
 
   // 0. launch_terminal_app — open an INTERACTIVE program (hermes, opencode, a REPL...)
@@ -540,21 +453,7 @@ export const SisterTools = {
       });
     }
 
-    return await new Promise((resolve) => {
-      try {
-        let settled = false;
-        const done = (v) => { if (!settled) { settled = true; resolve(v); } };
-        const child = execFile('cmd.exe', ['/c', 'start', 'Nova Powers: ' + target, target, ...argList], { windowsHide: false, stdio: 'ignore' }, (err) => {
-          if (err) done({ ok: false, error: err.message || String(err), app: target });
-          else done({ ok: true, app: target, args: argList, note: 'Launched in a new terminal window and left running there. Interactive terminal apps must be used in that window; run_command is only for one-shot commands that finish on their own.' });
-        });
-        child.on('spawn', () => done({ ok: true, app: target, args: argList, note: 'Launched in a new terminal window and left running there. Interactive terminal apps must be used in that window; run_command is only for one-shot commands that finish on their own.' }));
-        child.on('error', (err) => done({ ok: false, error: err.message || String(err), app: target }));
-        try { child.unref?.(); } catch {}
-      } catch (e) {
-        resolve({ ok: false, error: e?.message || String(e), app: target });
-      }
-    });
+    return { ok: false, error: 'Interactive terminal windows are available only through the macOS Terminal integration.', app: target };
   },
 
   // 0b. shoulder_watch — watch over the owner's shoulder in OTHER terminal
@@ -711,7 +610,7 @@ export const SisterTools = {
       };
       inFlightCommands.set(key, { executionId, startedAt: started, cmd: command, cwd: cwdUsed });
       try {
-        const child = spawn(command, [], { shell, cwd: cwdUsed, env, windowsHide: true, detached: process.platform !== 'win32' });
+        const child = spawn(command, [], { shell, cwd: cwdUsed, env, detached: true });
         let stdout = '';
         let stderr = '';
         let timedOut = false;
@@ -720,7 +619,7 @@ export const SisterTools = {
         const killChild = () => {
           const pid = child.pid;
           try {
-            if (process.platform !== 'win32' && pid) process.kill(-pid, 'SIGTERM');
+            if (pid) process.kill(-pid, 'SIGTERM');
             else child.kill('SIGTERM');
           } catch {
             try { child.kill('SIGTERM'); } catch { }
@@ -728,7 +627,7 @@ export const SisterTools = {
           cleanupTimer = setTimeout(() => {
             try {
               if (child.exitCode !== null || child.signalCode) return;
-              if (process.platform !== 'win32' && pid) process.kill(-pid, 'SIGKILL');
+              if (pid) process.kill(-pid, 'SIGKILL');
               else child.kill('SIGKILL');
             } catch {}
           }, 750);
@@ -887,9 +786,9 @@ export const SisterTools = {
       let rgCheck = await run('rg', 'rg --version');
       if (!rgCheck.ok) {
         const candidates = [
-          join(homedir(), '.local', 'bin', process.platform === 'win32' ? 'rg.exe' : 'rg'),
+          join(homedir(), '.local', 'bin', 'rg'),
           '/opt/homebrew/bin/rg', '/usr/local/bin/rg',
-          join(homedir(), '.cargo', 'bin', process.platform === 'win32' ? 'rg.exe' : 'rg'),
+          join(homedir(), '.cargo', 'bin', 'rg'),
         ];
         for (const p of candidates) {
           if (!existsSync(p)) continue;
@@ -899,28 +798,12 @@ export const SisterTools = {
       }
       checks.push(rgCheck);
     }
-    // Python: PATH may resolve the WindowsApps stub (exit-code lies /
-    // opens the Store) ahead of real installs depending on how this
-    // process was launched. Fallback chain: python -> py -3 -> the
-    // standard per-user install path. First success wins.
+    // Prefer the native macOS Python command, then the generic alias.
     {
-      let pyCheck = process.platform === 'win32'
-        ? await run('python', 'python --version')
-        : await run('python3', 'python3 --version');
-      if (process.platform !== 'win32' && (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output))) {
+      let pyCheck = await run('python3', 'python3 --version');
+      if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
         const alt = await run('python', 'python --version');
         if (alt.ok && /^Python 3\./.test(alt.output)) pyCheck = alt;
-      }
-      if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
-        const alt = await run('python', 'py -3 --version');
-        if (alt.ok && /^Python 3\./.test(alt.output)) pyCheck = alt;
-      }
-      if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
-        const explicit = join(homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python313', 'python.exe');
-        if (existsSync(explicit)) {
-          const alt = await run('python', `"${explicit}" --version`);
-          if (alt.ok) pyCheck = alt;
-        }
       }
       checks.splice(3, 0, pyCheck);
     }
@@ -1046,11 +929,10 @@ export const SisterTools = {
     let parsed;
     try { parsed = new URL(String(targetUrl)); } catch { return { ok: false, error: 'open_browser requires a valid URL.' }; }
     if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: 'open_browser only allows HTTP and HTTPS URLs.' };
-    const b = String(browser).toLowerCase();
-    const hostArgs = process.platform === 'darwin' ? ['open', String(targetUrl)] : process.platform === 'win32' ? [b.includes('edge') ? 'msedge' : b.includes('firefox') ? 'firefox' : b.includes('brave') ? 'brave' : b.includes('chrome') ? 'chrome' : 'start', String(targetUrl)] : [String(targetUrl)];
-    const host = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'cmd.exe' : 'xdg-open';
-    const finalHostArgs = process.platform === 'win32' ? ['/c', 'start', '', ...hostArgs.slice(hostArgs[0] === 'start' ? 1 : 0)] : hostArgs;
-    const hostResult = await new Promise(resolve => execFile(host, finalHostArgs, { windowsHide: true }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    const browserApp = ({ chrome: 'Google Chrome', edge: 'Microsoft Edge', brave: 'Brave Browser', firefox: 'Firefox', safari: 'Safari' })[String(browser).toLowerCase()];
+    const host = process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open';
+    const hostArgs = process.platform === 'darwin' && browserApp ? ['-a', browserApp, String(targetUrl)] : [String(targetUrl)];
+    const hostResult = await new Promise(resolve => execFile(host, hostArgs, { windowsHide: true }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
     const phoneResult = await new Promise(resolve => execFile(ADB_PATH, ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', String(targetUrl)], { timeout: 30000, windowsHide: true }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
     if (hostResult.error && phoneResult.error) return { ok: false, error: String(phoneResult.stderr || hostResult.stderr || hostResult.error.message) };
     return { ok: true, msg: `Launched ${targetUrl} in ${browser}`, phone: !phoneResult.error };
@@ -1069,7 +951,7 @@ export const SisterTools = {
     const strip = (str) => decode(String(str || '').replace(/<[^>]+>/g, ' '));
     const fetchText = async (url) => {
       const res = await fetch(url, {
-        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'accept-language': 'en-US,en;q=0.9' },
+        headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'accept-language': 'en-US,en;q=0.9' },
         signal: AbortSignal.timeout(15000),
         redirect: 'follow',
       });
@@ -1619,7 +1501,7 @@ export const SisterTools = {
         }));
       } catch (e) { resolve({ ok: false, stdout: '', stderr: '', error: e.message }); }
     });
-    const tsCandidates = [process.env.TAILSCALE_BIN, '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe'].filter(Boolean);
+    const tsCandidates = [process.env.TAILSCALE_BIN, '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale'].filter(Boolean);
     let tailscale = { available: false, self: null, peers: [] };
     for (const bin of tsCandidates) {
       const ver = await runFile(bin, ['version'], 4000);
@@ -1863,23 +1745,12 @@ export const SisterTools = {
       }
       let registry = null;
       try {
-        if (process.platform === 'win32') {
-          const countKeys = async (rootKey) => {
-            const r = await new Promise(res => {
-              try { execFile('reg', ['query', rootKey], { timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (e, stdout) => res({ ok: !e, stdout: String(stdout || '') })); }
-              catch { res({ ok: false, stdout: '' }); }
-            });
-            return r.ok ? r.stdout.split(/\r?\n/).filter(l => l.startsWith('HKEY_')).length : null;
-          };
-          registry = { kind: 'windows-registry', hkcuTopLevelKeys: await countKeys('HKCU'), hklmTopLevelKeys: await countKeys('HKLM') };
-        } else if (process.platform === 'darwin') {
+        if (process.platform === 'darwin') {
           const r = await new Promise(res => {
             try { execFile('defaults', ['domains'], { timeout: 8000, windowsHide: true, maxBuffer: 1024 * 1024 }, (e, stdout) => res({ ok: !e, stdout: String(stdout || '') })); }
             catch { res({ ok: false, stdout: '' }); }
           });
           registry = { kind: 'macos-defaults', domainCount: r.ok ? r.stdout.split(',').map(s => s.trim()).filter(Boolean).length : null };
-        } else {
-          registry = { kind: 'linux', note: 'no registry; config equivalents live under ~/.config and /etc' };
         }
       } catch {}
       const config = { apiKeySet: false, modelOR: null, level: null, githubTokenSet: false };
@@ -1921,7 +1792,7 @@ export const SisterTools = {
         `Deep audit — ${root}`,
         `Files scanned: ${files.length} | broken imports: ${brokenImports.length} | TODO/FIXME files: ${todos.length} | duplicate basenames: ${duplicateBasenames.length} | secret-pattern hits (masked): ${secrets.length} | env files: ${envFiles.length} | world-writable: ${worldWritable.length}`,
         ...configGaps.map(g => `Config gap: ${g}`),
-        `Registry/defaults: ${registry ? (registry.kind === 'windows-registry' ? `HKCU ${registry.hkcuTopLevelKeys} top-level keys, HKLM ${registry.hklmTopLevelKeys}` : registry.kind === 'macos-defaults' ? `${registry.domainCount} defaults domains` : registry.kind) : 'unavailable'}`,
+        `macOS defaults: ${registry?.kind === 'macos-defaults' ? `${registry.domainCount} domains` : 'unavailable'}`,
         `Inaccessible folders: ${inaccessible.length}${inaccessible.length ? ` (e.g. ${inaccessible[0].path} — ${inaccessible[0].error})` : ''} | Hidden folders sampled: ${hiddenFolders.length}`,
         ...(brokenImports.length ? [`Broken imports: ${brokenImports.slice(0, 5).map(b => `${b.file} -> ${b.spec}`).join('; ')}`] : []),
         ...(secrets.length ? [`Secret-pattern hits (type @ file …tail): ${secrets.slice(0, 5).map(s => `${s.type} @ ${s.file} …${s.tail}`).join('; ')}`] : []),

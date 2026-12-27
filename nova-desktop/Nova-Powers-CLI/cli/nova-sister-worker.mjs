@@ -23,7 +23,7 @@ const INTAKE_NAME = 'stream-intake';
 const OUTBOX_NAME = 'stream-outbox';
 const LOCAL_MODEL_PORT = Number(process.env.NOVA_LOCAL_MODEL_PORT || 17664); // 17656 is the external term-sync server; never collide
 const LOCAL_MODEL_URL = process.env.NOVA_LOCAL_MODEL_URL || `http://127.0.0.1:${LOCAL_MODEL_PORT}/v1`;
-const LOCAL_MODEL_SERVER = path.join(CLI_ROOT, 'local-runtime', 'llama-server.exe');
+const LOCAL_MODEL_SERVER = path.join(CLI_ROOT, 'local-runtime', 'llama-server');
 const LOCAL_MODEL_FILE = path.join(CLI_ROOT, 'local-models', 'qwen3.5-2b-gguf--Qwen3.5-2B-Q4_K_M.gguf');
 const MANAGE_LOCAL_MODEL = process.env.NOVA_LOCAL_MODEL_MANAGE === '1' || LOCAL_MODEL_URL.includes(`127.0.0.1:${LOCAL_MODEL_PORT}`);
 let localModelProcess = null;
