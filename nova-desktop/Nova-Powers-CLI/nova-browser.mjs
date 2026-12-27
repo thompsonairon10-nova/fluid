@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join, relative, extname, basename } from 'node:pat
 import { homedir } from 'node:os';
 import { SisterMind } from './nova-mind.mjs';
 
-const HEADLESS = /^(1|true|yes)$/i.test(String(process.env.NOVA_BROWSER_HEADLESS || 'false'));
+const HEADLESS = process.env.NOVA_FLUID_WORKSPACE ? true : /^(1|true|yes)$/i.test(String(process.env.NOVA_BROWSER_HEADLESS || 'false'));
 const DEFAULT_TIMEOUT = Number(process.env.NOVA_BROWSER_TIMEOUT || 20_000);
 const MAX_TEXT = 40_000;
 /**
@@ -162,7 +162,7 @@ async function ensure(engineName) {
   const driver = want.kind === 'firefox' ? pw.firefox : want.kind === 'webkit' ? pw.webkit : pw.chromium;
   // Nova's OWN browser: bundled engines get a persistent profile (her logins/cookies
   // survive restarts; profile lives in her brain store, never inside a git repo).
-  const profileDir = process.env.NOVA_BROWSER_PROFILE || join(homedir(), '.nova-cli', 'browser-profile');
+  const profileDir = process.env.NOVA_BROWSER_PROFILE || (process.env.NOVA_FLUID_WORKSPACE ? join(process.env.NOVA_FLUID_WORKSPACE, '.browser-profile') : join(homedir(), '.nova-cli', 'browser-profile'));
   let browser;
   let context;
   try {
@@ -170,7 +170,7 @@ async function ensure(engineName) {
       mkdirSync(profileDir, { recursive: true });
       context = await driver.launchPersistentContext(profileDir, {
         ...launchOpts,
-        viewport: want.kind === 'chromium' ? null : undefined,
+        viewport: process.env.NOVA_FLUID_WORKSPACE ? {width:1280,height:800} : want.kind === 'chromium' ? null : undefined,
         acceptDownloads: true,
       });
       browser = context.browser();
@@ -185,7 +185,7 @@ async function ensure(engineName) {
   }
   if (!context) {
     context = await browser.newContext({
-      viewport: want.kind === 'chromium' ? null : undefined,
+      viewport: process.env.NOVA_FLUID_WORKSPACE ? {width:1280,height:800} : want.kind === 'chromium' ? null : undefined,
       acceptDownloads: true,
     });
   }
@@ -568,6 +568,20 @@ export const SisterBrowser = {
       mkdirSync(dirname(out), { recursive: true });
       await st.page.screenshot({ path: out, fullPage });
       return { ok: true, path: out, output: `Saved ${out}` };
+    } catch (e) { return { ok: false, error: e.message }; }
+  },
+
+  // Capture the current visible viewport directly in memory. The desktop app
+  // streams this buffer into its existing browser surface; it must not depend
+  // on writing screenshots into a user-selected folder or the home directory.
+  async captureFrame() {
+    try {
+      const st = await ensure();
+      const data = await st.page.screenshot({ fullPage: false, type: 'png' });
+      if (!Buffer.isBuffer(data) || data.length > 5 * 1024 * 1024) {
+        return { ok: false, error: 'Browser frame exceeded the 5 MB limit.' };
+      }
+      return { ok: true, data };
     } catch (e) { return { ok: false, error: e.message }; }
   },
 

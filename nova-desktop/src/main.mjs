@@ -81,7 +81,7 @@ function schedule(){
  clearTimeout(retry);
  const capacity=Math.max(1,Math.min(availableParallelism()-1,Math.floor(totalmem()/GiB/3)));
  while(waiting.length && taskWorkers.size<capacity){
-  if(freemem()<GiB*(1+taskWorkers.size*.5)){
+  if(taskWorkers.size>0&&freemem()<GiB*(1+taskWorkers.size*.5)){
    retry=setTimeout(schedule,2000);
    return;
   }
@@ -277,7 +277,7 @@ else{
    if(!source?.active)throw Error('There is no active isolated browser session.');
    if(action==='input'){
     if(!payload||typeof payload!=='object'||!['move','click','down','up','scroll','type','press'].includes(payload.type))throw Error('Unsupported browser input.');
-    if(['move','click','down','up'].includes(payload.type)&&(!Number.isFinite(payload.x)||!Number.isFinite(payload.y)||payload.x<0||payload.x>1||payload.y<0||payload.y>1))throw Error('Invalid browser pointer position.');
+    if((['move','click','down'].includes(payload.type)||(payload.type==='up'&&(payload.x!==undefined||payload.y!==undefined)))&&(!Number.isFinite(payload.x)||!Number.isFinite(payload.y)||payload.x<0||payload.x>1||payload.y<0||payload.y>1))throw Error('Invalid browser pointer position.');
     if(payload.type==='scroll'&&(!Number.isFinite(payload.deltaY)||Math.abs(payload.deltaY)>1800))throw Error('Invalid browser scroll amount.');
     if(payload.type==='type'&&(typeof payload.text!=='string'||payload.text.length>1000||/[\u0000]/.test(payload.text)))throw Error('Browser typing is limited to 1,000 characters.');
     if(payload.type==='press'&&(typeof payload.key!=='string'||payload.key.length>40))throw Error('Invalid browser key.');

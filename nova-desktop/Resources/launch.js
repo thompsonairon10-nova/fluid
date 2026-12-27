@@ -52,7 +52,9 @@ export function urlOpenIntent(text){
  const raw=String(text??'').trim().replace(/^(?:hey\s+)?(?:powers|nova)[, ]+/i,'');
  const match=raw.match(/^(?:(?:please|can you|could you|would you)\s+)*(?:open(?:\s+up)?|go\s+to|visit|navigate\s+to|browse\s+to)\s+(?:(?:the\s+)?browser\s+to\s+)?(.+?)(?:\s+in\s+(?:my\s+)?browser)?\s*[.!?]*$/i);
  if(!match)return null;
- let target=match[1].trim();
+ let target=match[1].trim().replace(/\s+in\s+(?:the\s+|my\s+)?isolated\s+browser(?:\s+and\s+show\s+me\s+the\s+page)?$/i,'');
+ const sites={youtube:'https://www.youtube.com/',google:'https://www.google.com/',github:'https://github.com/'};
+ if(sites[target.toLowerCase()])return {url:sites[target.toLowerCase()]};
  if(/^www\./i.test(target)||!/^https?:\/\//i.test(target))target=`https://${target}`;
  try{
   const url=new URL(target);

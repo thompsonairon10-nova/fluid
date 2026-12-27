@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-36UeGkjDuHGbD/seAItVp38AS0ana0O8GZbNgB891e4='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM=' 'sha256-9/n4mzpYPV2dYau35QeMNwImNDTlkWHKWUjV41ZIMns=' 'sha256-vz/JqSFDFbrG7B34nTwMzuA4eZx2lkL+20tRJnGJWHo=' 'sha256-u4zRxZc0d/SKR5RXduXqmIhueBAuaKLpRMKnn+CU+6s='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-MNS6dT992KPWDUO0o3WuyM5nVEnkr0z5vM7iekDWfKA='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM=' 'sha256-9/n4mzpYPV2dYau35QeMNwImNDTlkWHKWUjV41ZIMns=' 'sha256-vz/JqSFDFbrG7B34nTwMzuA4eZx2lkL+20tRJnGJWHo=' 'sha256-u4zRxZc0d/SKR5RXduXqmIhueBAuaKLpRMKnn+CU+6s='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2710,7 +2710,7 @@ form.addEventListener('submit',event=>{
  event.preventDefault();
  void unlockTransitionAudio();
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
- const currentTask=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+ const currentTask=/^(?:please\s+)?(?:build|create|implement|fix|repair|open|launch|visit|browse|navigate|go to)\s+/i.test(value.text);
  if(nativeBusy){if(currentTask){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'task'});showStatus('Task queued behind the current work.');return;}transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});return;}
  transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';
  const pick=providerIntent(value.text);if(pick){input.value='';input.style.height='';buttonState();modelsUI.open(pick);return}modelsUI.hide();

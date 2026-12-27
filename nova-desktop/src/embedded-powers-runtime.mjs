@@ -88,7 +88,10 @@ export class EmbeddedPowers {
    const page=urlOpenIntent(text);
    if(page&&process.platform==='darwin'){
     this.emit({type:'work-start',tool:'computer',detail:page.url});
-    const result=await openMacUrl(page.url,ac.signal);
+    const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
+    process.env.NOVA_BROWSER_HEADLESS='true';
+    const result=await SisterBrowser.open(page.url);
+    if(result?.ok===true){this.opening({kind:'browser'},ac.signal);completed=true;this.emit({type:'final',text:'Opened '+result.url+' in Nova’s isolated browser.'});}
     this.emit({type:'work-result',tool:'computer',ok:result?.ok===true});
     if(result?.ok!==true)throw Error(result?.error||'The computer tool did not confirm opening the browser page.');
     return;
@@ -207,11 +210,9 @@ export class EmbeddedPowers {
   async browserFrame(signal){
    const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
    if(signal.aborted||!(await SisterBrowser.status()).open)return null;
-   const shot=await SisterBrowser.screenshot('nova-powers-ui-browser.png',{fullPage:false});
-   if(!shot.ok||signal.aborted)return null;
-   const data=await (await import('node:fs/promises')).readFile(shot.path);
-   if(data.length>5242880||data.readUInt32BE(0)!==0x89504e47)return null;
-   return {type:'browser-frame',data:'data:image/png;base64,'+data.toString('base64'),pointer:SisterBrowser.pointer()}
+   const shot=await SisterBrowser.captureFrame();
+   if(!shot.ok||signal.aborted||!Buffer.isBuffer(shot.data)||shot.data.length<8||shot.data.readUInt32BE(0)!==0x89504e47)return null;
+   return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){
    const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
