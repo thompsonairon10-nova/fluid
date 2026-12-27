@@ -103,6 +103,7 @@ import { renderSearchItems } from './nova-search-results.mjs';
 import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runAutomaticWorkaround } from './nova-auto-recovery.mjs';
+import { createIsolatedWorkspace, discardIsolatedWorkspace, promoteIsolatedWorkspace, shouldIsolateTask } from './nova-isolated-workspace.mjs';
 
 const STORE = process.env.NOVA_STORE || join(homedir(), '.nova-cli');
 
@@ -3854,10 +3855,41 @@ const _mkTool = (name, description) => ({ type: 'function', function: { name, de
 const TOOL_DEFS = TOOL_CATALOG.map(([name, description]) => _mkTool(name, description));
 
 async function runSisterRequestInner(input, opts = {}) {
+  const workerDepth = Number(opts.workerDepth || 0);
+  const isolate = opts._isolatedWorkspace || (workerDepth === 0 && opts.allowTools !== false && !opts.readOnlyRecovery && shouldIsolateTask(input)
+    ? createIsolatedWorkspace(process.cwd()) : { enabled: false });
+  if (!isolate.enabled) return runSisterRequestInnerUnsafe(input, opts);
+  const callOpts = { ...opts, _isolatedWorkspace: isolate };
+  const originalCwd = process.cwd();
+  let result;
+  try {
+    process.chdir(isolate.sandbox);
+    result = await runSisterRequestInnerUnsafe(input, callOpts);
+  } finally {
+    try { process.chdir(originalCwd); } catch {}
+  }
+  if (!callOpts._isolatedVerified) {
+    discardIsolatedWorkspace(isolate);
+    return `${result || 'Task stopped.'} No changes were copied to the real project because the isolated workspace did not have a passing verification result.`;
+  }
+  const promoted = promoteIsolatedWorkspace(isolate);
+  if (!promoted.ok) {
+    discardIsolatedWorkspace(isolate);
+    return `The isolated verification passed, but the verified changes were not applied to the real project: ${promoted.error}`;
+  }
+  discardIsolatedWorkspace(isolate);
+  return result;
+}
+
+async function runSisterRequestInnerUnsafe(input, opts = {}) {
   syncTerminalModelSelection();
   const { messages, context = '', onAction = async () => { }, onToolResult = async () => { }, onConversation = () => { }, onStep = async () => { }, localOnly = undefined, model = '', level = '', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, readOnlyRecovery = false, steerInbox = null, onSteer = null } = opts;
   const signal = suppliedSignal || _job?.controller?.signal;
   const throwIfAborted = () => { if (signal?.aborted) throw signal.reason || new DOMException('Request cancelled.', 'AbortError'); };
+  const isolatedWorkspace = opts._isolatedWorkspace;
+  if (isolatedWorkspace?.enabled) {
+    try { await onStep({ type: 'workspace', status: 'running', confirmed: true, doing: 'Working in a temporary isolated project copy.', why: 'Edits must pass build and test checks before they reach the real project.', path: isolatedWorkspace.sandbox, next: 'Run the requested work and verify it in isolation.' }); } catch {}
+  }
   const conversation = messages || [
     { role: 'system', content: context ? `${SYSTEM_PROMPT}\n\n${context}` : SYSTEM_PROMPT }
   ];
@@ -4250,6 +4282,9 @@ async function runSisterRequestInner(input, opts = {}) {
           }
         } catch { }
         autoCollective = null;
+      }
+      if (isolatedWorkspace?.enabled) {
+        opts._isolatedVerified = actionsRun > 0 && failedChecks.size === 0 && (lastMutatingAction === 0 || lastVerifiedAction >= lastMutatingAction);
       }
       conversation.push({ role: 'assistant', content: reply });
       if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch { }
