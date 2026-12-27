@@ -51,6 +51,7 @@ only execution paths, and the desktop still uses one embedded Powers worker.
 | Edge | `nova-browser.mjs` `ENGINES.edge` | `edge`; explicit backend term | installed Edge channel/path | automatic fallback only when backend was not explicit |
 | Brave | `nova-browser.mjs` `ENGINES.brave` | `brave`; explicit backend term | installed Brave channel/path | unavailable backend is reported |
 | System Firefox | `nova-browser.mjs` `ENGINES.system-firefox` | `system_firefox`; explicit term | installed stock Firefox path | reports Playwright stock-Firefox limitation |
+| Argos Atlas Live Intelligence Map | Public Argos Atlas map through existing browser/web tools; no private API or duplicate worker | `argos_atlas`; cameras, webcams, flights, ships, geofences, frontlines, events, and infrastructure terms | `open_browser`/`browser` with `search_web` or `web_fetch`; verify the public map/page and source attribution | public site/network availability may block; no camera control or access bypass |
 
 ## Overlap decision
 
@@ -62,7 +63,7 @@ the evidence operation without creating a second worker.
 
 ## Verification status
 
-- Registry test: passed; 43 registered adapters, including all requested named
+- Registry test: passed; 44 registered adapters, including all requested named
   entries and browser backends.
 - Syntax checks: passed for the registry and desktop dispatcher.
 - Existing package and worker tests: passed in the current desktop build.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ENGINE_IDS, ENGINE_REGISTRY, selectEnginePlan, engineDescriptor } from '../nova-engine-registry.mjs';
 
 test('desktop registry keeps the core routes and named subsystem adapters', () => {
-  assert.equal(ENGINE_REGISTRY.length, 43);
+  assert.equal(ENGINE_REGISTRY.length, 44);
   assert.deepEqual(ENGINE_IDS.slice(0, 18), [
     'creative', 'reasoning', 'planning', 'codegen', 'tool_factory', 'debugger',
     'execution', 'browser', 'screen', 'api', 'memory', 'learning', 'multi_agent',
@@ -15,6 +15,7 @@ test('desktop registry keeps the core routes and named subsystem adapters', () =
     'ambient_daemon', 'recursive_evolution', 'adversarial_swarm', 'shared_consciousness',
     'chromium', 'firefox', 'webkit', 'chrome', 'edge', 'brave', 'system_firefox',
     'sister_building', 'sister_debugging', 'sister_coding', 'sister_cloning', 'sister_reverse',
+    'argos_atlas',
   ]) assert.equal(ENGINE_IDS.includes(id), true, `missing ${id}`);
   assert.equal(engineDescriptor('tool-factory').id, 'tool_factory');
 });

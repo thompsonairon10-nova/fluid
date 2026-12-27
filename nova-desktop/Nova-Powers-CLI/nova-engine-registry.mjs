@@ -52,6 +52,8 @@ const descriptors = [
   ['edge', 'Edge Browser Backend', 'browser, open_browser', /\bedge\b/i],
   ['brave', 'Brave Browser Backend', 'browser, open_browser', /\bbrave\b/i],
   ['system_firefox', 'System Firefox Browser Backend', 'browser, open_browser', /\bsystem firefox\b/i],
+  // Public Argos Atlas map through existing browser/web tools; no duplicate worker.
+  ['argos_atlas', 'Argos Atlas Live Intelligence Map', 'open_browser, browser, search_web, web_fetch, search_resources', /\b(argos atlas|live (?:traffic )?cameras?|flight tracking|ship tracking|geofence|public webcam|war frontlines?|earthquake map|wildfire map|infrastructure map)\b/i],
 ].map(([id, title, route, trigger]) => Object.freeze({ id, title, route, trigger }));
 
 export const ENGINE_REGISTRY = Object.freeze(descriptors);

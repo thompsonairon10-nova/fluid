@@ -28,6 +28,8 @@ const cases = [
   ['open this page in Edge', 'edge'],
   ['open this page in Brave', 'brave'],
   ['use System Firefox for this page', 'system_firefox'],
+  ['show me the live traffic cameras and flights around this city', 'argos_atlas'],
+  ['set a geofence for this public webcam and watch ship traffic', 'argos_atlas'],
 ];
 
 test('natural-language objectives select every requested desktop capability', () => {
@@ -39,7 +41,7 @@ test('natural-language objectives select every requested desktop capability', ()
 
 test('selection stays metadata-only and keeps one registry route', () => {
   const plan = selectEnginePlan('inspect this APK, use the browser, and recover after a failed build');
-  assert.equal(plan.registrySize, 43);
+  assert.equal(plan.registrySize, 44);
   assert.equal(new Set(plan.tools).size, plan.tools.length);
   assert.equal(plan.engines.includes('recovery'), true);
 });
