@@ -102,6 +102,7 @@ import { runNovaGitHub } from './nova-github.mjs';
 import { renderSearchItems } from './nova-search-results.mjs';
 import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runAutomaticWorkaround } from './nova-auto-recovery.mjs';
 
 const STORE = process.env.NOVA_STORE || join(homedir(), '.nova-cli');
 
@@ -3951,6 +3952,8 @@ async function runSisterRequestInner(input, opts = {}) {
   let intentRetries = 0;
   let verifyRetries = 0;
   let blockerResumeRetries = 0;
+  let automaticWorkaroundAttempts = 0;
+  let automaticRecoveryTriggered = false;
   let lastMutatingAction = 0;
   let lastVerifiedAction = 0;
   // Failed verification receipts are preserved until the SAME check is re-run
@@ -4356,8 +4359,29 @@ async function runSisterRequestInner(input, opts = {}) {
       }
       try {
         const rec = noteAttempt(recovery, act, out);
-        if (rec.action === 'switch' || rec.action === 'block') pendingRecoveryNotes.push(rec.message);
-        if (rec.action === 'block') recoveryBlocker = rec.message;
+        if (rec.action === 'switch' || rec.action === 'block') {
+          const workaround = await runAutomaticWorkaround({
+            objective: input,
+            signal,
+            attempts: automaticWorkaroundAttempts,
+            recoveryAction: rec.action,
+            canHandle: factoryCanHandle(input),
+            runSkillFactory,
+            onStep,
+          });
+          if (workaround.attempted) {
+            automaticWorkaroundAttempts++;
+            if (workaround.ok) {
+              automaticRecoveryTriggered = true;
+              conversation.push({ role: 'user', content: `AUTOMATIC_SKILL_WORKAROUND_RESULT:\n${formatToolResult(workaround.result, { outputLimit })}\nResume the original task from the preserved state. Do not repeat the failed route.` });
+            } else {
+              pendingRecoveryNotes.push(`${rec.message} Automatic skill workaround was attempted but did not produce successful execution evidence.`);
+            }
+          } else {
+            pendingRecoveryNotes.push(rec.message);
+          }
+        }
+        if (rec.action === 'block' && !automaticRecoveryTriggered) recoveryBlocker = rec.message;
       } catch { }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
@@ -4392,12 +4416,14 @@ async function runSisterRequestInner(input, opts = {}) {
       }
       for (const r of results) pushResult(r);
       flushRecoveryNotes();
+      if (automaticRecoveryTriggered) { automaticRecoveryTriggered = false; continue; }
       if (recoveryBlocker) return recoveryBlocker;
     } else {
       for (const act of acts) {
         const { out } = await execOne(act);
         pushResult({ act, out });
         flushRecoveryNotes();
+        if (automaticRecoveryTriggered) { automaticRecoveryTriggered = false; break; }
         if (recoveryBlocker) return recoveryBlocker;
       }
 

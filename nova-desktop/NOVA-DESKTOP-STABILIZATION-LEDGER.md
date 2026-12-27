@@ -59,6 +59,7 @@ Tracked Nova Desktop contains 55 CLI test files and 3 desktop tool test files. I
 - `npm run check`: **PASS**.
 - Desktop narration/package/node tests: **13 passed, 0 failed**.
 - Package build: **PASS_INPUTS_ONLY / PACKAGE_BUILT_NATIVE_LAUNCH_NOT_VERIFIED**; independently launched staged app afterward and observed `Powers runtime true true`.
+- Automatic blocker recovery: **PASS**; `automatic-recovery.test.mjs` 3/3 and affected desktop cluster 62/62. One bounded verified-skill workaround is attempted for recoverable walls, then the original task resumes without a new user message. Approval, permission, credential, cancellation, and protected-path blockers remain terminal.
 
 ## Rule
 
