@@ -25,6 +25,33 @@ const descriptors = [
   ['recovery', 'Recovery engine', 'self_heal, rerun_last, recover, transaction, runtime_version', /\b(recover|retry|heal|blocked|wall|stuck|failed|failure|reset)\b/i],
   ['router', 'Model router', 'set_model, capabilities, agent', null],
   ['plugin', 'Plugin engine', 'list_skills, skill_registry, interaction, search_resources', /\b(skill|plugin|mcp|marketplace|interaction)\b/i],
+  ['sister_building', 'SisterEngines Building', 'engine, app_forge, compile_all, verify', /\b(scaffold|build an app|create an app|full.?stack)\b/i],
+  ['sister_debugging', 'SisterEngines Debugging', 'engine, phone_debug, debug_run, diagnose_error', /\b(debug the app|diagnose the phone|crash log|anr)\b/i],
+  ['sister_coding', 'SisterEngines Coding', 'engine, verify_syntax, surgical_edit, audit_code', /\b(edit this file|code this|syntax check|surgical edit)\b/i],
+  ['sister_cloning', 'SisterEngines Cloning', 'engine, clone, git, phone_debug', /\b(clone this|clone a repo|copy the apk|duplicate the project)\b/i],
+  ['sister_reverse', 'SisterEngines Reverse', 'engine, reverse', /\b(engine reverse|reverse this|inspect this binary)\b/i],
+  // Desktop-specific named subsystems. These are adapters to the existing
+  // implementations, not new workers or duplicate engines.
+  ['universal_interaction', 'Universal Interaction Engine', 'interaction, browser, computer, reverse, skill_factory', /\b(interact|automation|harness|website|dom|ui)\b/i],
+  ['native_ui_harness', 'Native UI Harness / Mika', 'interaction, computer, phone_link, phone_debug', /\b(native ui|mika|accessibility|tap|click|screen control)\b/i],
+  ['reverse_engineering', 'Reverse Engineering Engine', 'reverse, reverse_identify, reverse_inspect, reverse_strings, reverse_decompile, reverse_apk', /\b(binary|apk|firmware|decompil|disassembl|reverse engineer)\b/i],
+  ['grandmaster', 'Grandmaster Engine', 'verify_syntax, surgical_edit, diagnose_error, audit_code', /\b(syntax|surgical|grandmaster|audit code)\b/i],
+  ['gods_eye', "God's Eye View", 'jarvis, remote, search_web, weather, news', /\b(god.?s eye|jarvis|intel|weather|news|flight|satellite)\b/i],
+  ['omega', 'Omega Consciousness Engine', 'self_heal, background_run, adversarial_swarm, collective, memory', /\b(omega|ambient|consciousness|proactive|self.?evol|shared brain)\b/i],
+  ['adaptive_rag', 'Adaptive Intelligence / RAG', 'memory, search_resources, auto_learn, document_index', /\b(rag|adaptive|knowledge|context|learn from|research)\b/i],
+  ['cli_build', 'Autonomous CLI Build Engine', 'compile_all, app_forge, run_command, verify', /\b(cli build|toolchain|scaffold|artifact|package)\b/i],
+  ['autonomous_skill_factory', 'Autonomous Skill Factory', 'skill_factory, skill_registry, compose_skill, evolve_skill, load_skill', /\b(create a skill|new skill|skill factory|skill registry|capability gap)\b/i],
+  ['ambient_daemon', 'Proactive Ambient Daemon', 'shoulder_watch, background_jobs, repo_events, process_manager', /\b(ambient|monitor|watch over|daemon|keep watching)\b/i],
+  ['recursive_evolution', 'Recursive Self-Evolution', 'self_heal, evolve_tool, evolve_skill, harvest_session_skill', /\b(self.?evol|improve yourself|repair yourself|learn this route)\b/i],
+  ['adversarial_swarm', 'Adversarial Swarm', 'adversarial_swarm, delegate_parallel, collective, verify', /\b(adversarial|red.?team|swarm|parallel review|independent review)\b/i],
+  ['shared_consciousness', 'Shared Consciousness Bus', 'memory, remote, phone_link, collective', /\b(shared consciousness|shared brain|sync memory|cross.?device memory)\b/i],
+  ['chromium', 'Chromium Browser Backend', 'browser, open_browser', /\bchromium\b/i],
+  ['firefox', 'Firefox Browser Backend', 'browser, open_browser', /\bfirefox\b/i],
+  ['webkit', 'WebKit Browser Backend', 'browser, open_browser', /\bwebkit\b/i],
+  ['chrome', 'Chrome Browser Backend', 'browser, open_browser', /\bchrome\b/i],
+  ['edge', 'Edge Browser Backend', 'browser, open_browser', /\bedge\b/i],
+  ['brave', 'Brave Browser Backend', 'browser, open_browser', /\bbrave\b/i],
+  ['system_firefox', 'System Firefox Browser Backend', 'browser, open_browser', /\bsystem firefox\b/i],
 ].map(([id, title, route, trigger]) => Object.freeze({ id, title, route, trigger }));
 
 export const ENGINE_REGISTRY = Object.freeze(descriptors);

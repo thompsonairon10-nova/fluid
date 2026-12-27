@@ -2,13 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINE_IDS, ENGINE_REGISTRY, selectEnginePlan, engineDescriptor } from '../nova-engine-registry.mjs';
 
-test('desktop registry mirrors Nova CLI 18 named engines', () => {
-  assert.equal(ENGINE_REGISTRY.length, 18);
-  assert.deepEqual(ENGINE_IDS, [
+test('desktop registry keeps the core routes and named subsystem adapters', () => {
+  assert.equal(ENGINE_REGISTRY.length, 43);
+  assert.deepEqual(ENGINE_IDS.slice(0, 18), [
     'creative', 'reasoning', 'planning', 'codegen', 'tool_factory', 'debugger',
     'execution', 'browser', 'screen', 'api', 'memory', 'learning', 'multi_agent',
     'scheduler', 'deployment', 'recovery', 'router', 'plugin',
   ]);
+  for (const id of [
+    'universal_interaction', 'native_ui_harness', 'reverse_engineering', 'grandmaster',
+    'gods_eye', 'omega', 'adaptive_rag', 'cli_build', 'autonomous_skill_factory',
+    'ambient_daemon', 'recursive_evolution', 'adversarial_swarm', 'shared_consciousness',
+    'chromium', 'firefox', 'webkit', 'chrome', 'edge', 'brave', 'system_firefox',
+    'sister_building', 'sister_debugging', 'sister_coding', 'sister_cloning', 'sister_reverse',
+  ]) assert.equal(ENGINE_IDS.includes(id), true, `missing ${id}`);
   assert.equal(engineDescriptor('tool-factory').id, 'tool_factory');
 });
 
