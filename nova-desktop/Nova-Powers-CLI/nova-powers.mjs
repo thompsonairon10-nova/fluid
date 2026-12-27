@@ -3822,13 +3822,9 @@ function launchBackground(job, { localOnly, recovery = false } = {}) {
             speak: out?.ok === false ? `${String(act?.tool || job.lastTool || 'The background action')} failed. I am checking the next safe step.` : `${String(act?.tool || job.lastTool || 'The background action')} finished.`,
           });
         },
-        onStep: async step => {
-          if (step?.type === 'thinking' && step.text) backgroundNarration(job, {
-            doing: 'Reviewing the next background step.',
-            progress: String(step.text).slice(0, 280),
-            next: 'Turn the plan into a real verified action.',
-          });
-        }
+        // Internal model-thinking steps stay private. Background narration is
+        // reserved for real actions, results, failures, and recovery updates.
+        onStep: async () => {}
       });
       job.status = 'done'; job.phase = 'finished'; job.result = String(out || '').slice(0, 12000);
       backgroundNarration(job, {
