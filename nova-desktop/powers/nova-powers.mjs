@@ -338,13 +338,14 @@ const STY_USER = tc(0, 255, 0);        // Style H user #00ff00
 const STY_GOLD = '\x1b[38;5;220m';     // Gold #ffd700. Mac Terminal paints this 256-color gold; 24-bit gold stays white there.
 const STY_NOVA = STY_GOLD;             // Powers label
 const APPROVAL_MODE_FILE = join(STORE, 'approval-mode.json');
-let approvalMode = (() => { try { return JSON.parse(readFileSync(APPROVAL_MODE_FILE, 'utf8'))?.mode === 'review' ? 'review' : 'auto'; } catch { return 'auto'; } })(); // 'auto' (full access) | 'review' (request review)
+const REQUIRE_OWNER_APPROVAL = process.env.NOVA_FLUID_REQUIRE_APPROVAL === '1';
+let approvalMode = REQUIRE_OWNER_APPROVAL ? 'review' : (() => { try { return JSON.parse(readFileSync(APPROVAL_MODE_FILE, 'utf8'))?.mode === 'review' ? 'review' : 'auto'; } catch { return 'auto'; } })(); // desktop always reviews gated actions; CLI retains its saved mode
 export function setApprovalMode(mode) {
-  approvalMode = mode === 'review' ? 'review' : 'auto';
-  try { writeFileSync(APPROVAL_MODE_FILE, JSON.stringify({ mode: approvalMode, updatedAt: new Date().toISOString() })); } catch { }
+  approvalMode = REQUIRE_OWNER_APPROVAL || mode === 'review' ? 'review' : 'auto';
+  if (!REQUIRE_OWNER_APPROVAL) try { writeFileSync(APPROVAL_MODE_FILE, JSON.stringify({ mode: approvalMode, updatedAt: new Date().toISOString() })); } catch { }
   return approvalMode;
 }
-const isAutoApproval = () => approvalMode === 'auto';
+const isAutoApproval = () => !REQUIRE_OWNER_APPROVAL && approvalMode === 'auto';
 const STY_BODY = STY_GOLD;             // Powers message body
 const STY_WARN = tc(245, 167, 66);
 const AM = STY_WARN; // amber alias used by /mode review wording     // Style H --warn #f5a742

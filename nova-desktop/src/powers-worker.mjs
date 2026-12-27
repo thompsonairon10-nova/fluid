@@ -12,6 +12,7 @@ try { process.chdir(workspace); } catch { }
 process.env.NOVA_FLUID_WORKSPACE = workspace;
 process.env.NOVA_PROJECTS = process.env.NOVA_PROJECTS || workspace;
 process.env.NOVA_PROJECTS_DIR = process.env.NOVA_PROJECTS_DIR || join(homedir(), '.nova-cli', 'projects');
+process.env.NOVA_FLUID_REQUIRE_APPROVAL = '1';
 
 const send = (msg) => {
   try { process.stdout.write(JSON.stringify(msg) + '\n'); } catch { }
