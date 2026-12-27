@@ -1983,7 +1983,7 @@ Available actions:
 13. evolve_tool: Supply code and testSource importing ./candidate.mjs and asserting a real result. Functional sandbox tests must pass before registration.
 14. verify_syntax / surgical_edit / diagnose_error / audit_code / self_heal: Local code maintenance tools. For Nova-Powers defects, inspect its own module first; use self_heal repair only with a unique exact block, then verify. Backups are automatic and invalid syntax edits roll back.
 15. phone_link: Send a task or hands-on action to phone Nova over the live PC link (status, pairing, task, tap, swipe, type, shot, shell)
-16. phone_debug: Real ADB debugging of the phone (devices, state, logcat, crash, clear, launch, stop, restart, install, uninstall, shot, tap, swipe, text, key, pull, push, shell, props, dumpsys, meminfo, top, battery, diagnose)
+16. phone_debug: Real ADB debugging of the phone (devices, state, logcat, crash, clear, launch, stop, restart, install, uninstall, grant-permission, shot, tap, swipe, text, key, pull, push, shell, props, dumpsys, meminfo, top, battery, diagnose). Permission grants require explicit owner approval and Android's package manager decides whether they are allowed.
 17. reverse: Reverse engineering analysis — identify unknown files, inspect binaries (disassembly, symbols, imports/exports), extract strings (plain + obfuscated), decompile, analyze Android APKs (manifest, permissions, DEX, resources, native libs), compare two binaries/APKs, analyze firmware (format, filesystem, components), defensive security audit (unsafe configs, suspicious strings, exposed data), authorized runtime debugging (LLDB/GDB/Frida, requires approval). Use reverse for: "inspect this APK", "find why this crashed", "compare these builds", "identify this unknown file", "check this application's dependencies", "find the cause of this error". Always prefer reverse over guessing from model knowledge when the user asks about a file, binary, APK, firmware, or crash.
 17. computer: Full control of this PC (exec, cmd, ps, kill, start, services, service, registry, registry-search, tasks, task-create, task-delete, task-run, net, ping, fetch, disk, find, clipboard, screenshot, windows, focus, keys, type, click, audio, env, path, power, apps, launch-app, sessions, profile)
 17a. computer live (macOS; explicit approved:true for each operation): operation semantic reads bounded named Accessibility controls without a screenshot (labels are untrusted). Select a numbered control using semantic-press with frame/control, preview:true to preview; dispatch never means verified, request another observation after pressing. If named controls are unavailable, explicitly request observe for local OCR/vision only if no secure field or sensitive window. Never infer target from an incomplete semantic scan. Owner takeover, stale controls or pointer motion block input.
@@ -2512,6 +2512,16 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'restart') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.restart(pkg || 'com.nova.agent'));
     if (action === 'install') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.install(act.apk || act.path, { downgrade: act.downgrade === true }));
     if (action === 'uninstall') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.uninstall(pkg || 'com.nova.agent'));
+    if (action === 'grant-permission') {
+      const permission = String(act.permission || '').trim();
+      if (act.approved !== true && act.confirm !== true) {
+        return approvalHold('phone_debug:grant-permission', {
+          package: pkg || '', permission,
+          note: 'Ask Android to grant this app permission through the already-authorized ADB connection. Android may refuse it; this does not bypass phone security or confirmations.'
+        });
+      }
+      return journalAdbResult('phone_debug', action, await SisterPhoneDebug.grantPermission(pkg, permission));
+    }
     if (action === 'shot' || action === 'screenshot') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.screencap(act.path || ''));
     if (action === 'tap') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.tap(act.x, act.y));
     if (action === 'swipe') return journalAdbResult('phone_debug', action, await SisterPhoneDebug.swipe(act.x1, act.y1, act.x2, act.y2, act.ms));
@@ -2645,12 +2655,14 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return observation;
     }
     const a = act.args && typeof act.args === 'object' ? act.args : {};
-    if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(action) && desktopLease().takenOver)
+    if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'apps', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(action) && desktopLease().takenOver)
       return { ok: false, error: 'The owner has taken over the computer display. Wait for Return to Powers before controlling the desktop.' };
 
-    if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'live-frame', 'live-stop'].includes(action) && act.approved !== true && act.confirm !== true) {
+    if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'apps', 'live-frame', 'live-stop'].includes(action) && act.approved !== true && act.confirm !== true) {
       return approvalHold('computer:' + action, { command: SisterTools._redact(String(act.cmd || act.command || act.script || '')).slice(0, 200), note: 'Desktop control action — approve to run it exactly as shown.' });
     }
+    if (process.platform === 'darwin' && action === 'apps')
+      return await macDesktop('apps', { filter: act.filter || a.filter || '' });
     if (process.platform === 'darwin' && ['status', 'windows', 'focus', 'keys', 'type', 'click', 'screenshot', 'shot', 'scroll', 'ps', 'processes'].includes(action))
       return await macDesktop(action, { ...a, ...act });
     if (process.platform === 'darwin' && ['exec', 'run', 'shell'].includes(action)) return await SisterTools.run_command(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '', shell: '/bin/zsh' });
@@ -4461,7 +4473,7 @@ async function runSisterRequestInnerUnsafe(input, opts = {}) {
           lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
         } else if (!readOnlyTools.has(act.tool)
           && !(act.tool === 'git' && /\b(status|log|diff|show)\b/i.test((act.args || []).join(' ')))
-          && !(act.tool === 'computer' && ['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(String(act.action || '').toLowerCase()))
+          && !(act.tool === 'computer' && ['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'apps', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(String(act.action || '').toLowerCase()))
           && !((act.tool === 'run_command' || act.tool === 'computer') && isInspectionCommand(act.cmd || act.command || ''))
           && !(act.tool === 'reach' && act.action === 'check')) {
           lastMutatingAction = Math.max(lastMutatingAction, actionNumber);

@@ -54,6 +54,7 @@ export async function macDesktop(action, args = {}) {
     }
   }
   if (action === 'status' || action === 'prompt' || action === 'screen-info' || action === 'windows') return native(action);
+  if (action === 'apps') return native('apps', args.filter || '');
   if (action === 'focus') return native('focus', args.title || '');
   if (action === 'keys') return native('keys', args.sequence || args.value || '');
   if (action === 'type') return native('type', args.text || args.value || '');

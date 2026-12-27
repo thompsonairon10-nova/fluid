@@ -202,6 +202,27 @@ case "windows":
         guard let name = app.localizedName else { return nil }
         return ["name": name, "pid": Int(app.processIdentifier), "bundle": app.bundleIdentifier ?? ""]
     }])
+case "apps":
+    let filter = args.count > 1 ? args[1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : ""
+    let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                 URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications")]
+    let manager = FileManager.default
+    var found = [[String: String]]()
+    var paths = Set<String>()
+    for root in roots {
+        guard let enumerator = manager.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                                                   options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+        while let url = enumerator.nextObject() as? URL {
+            guard url.pathExtension.lowercased() == "app" else { continue }
+            enumerator.skipDescendants()
+            let name = url.deletingPathExtension().lastPathComponent
+            guard (filter.isEmpty || name.lowercased().contains(filter)), paths.insert(url.path).inserted else { continue }
+            found.append(["name": name, "path": url.path])
+            if found.count >= 500 { break }
+        }
+    }
+    found.sort { ($0["name"] ?? "").localizedCaseInsensitiveCompare($1["name"] ?? "") == .orderedAscending }
+    reply(["ok": true, "apps": found, "count": found.count])
 case "focus":
     trusted()
     guard args.count == 2 else { fail("Focus requires an application name or bundle identifier.") }

@@ -235,6 +235,31 @@ export const SisterPhoneDebug = {
     return adb(['uninstall', pkg], { timeout: 120_000 });
   },
 
+  // ── Android runtime permissions ─────────────────────────────────
+  /**
+   * Ask Android's package manager to grant one permission. The caller must
+   * obtain owner approval first. Android remains authoritative: protected or
+   * unsupported permissions are refused, and this never suppresses prompts.
+   */
+  async grantPermission(pkg, permission) {
+    const packageName = String(pkg || '').trim();
+    const permissionName = String(permission || '').trim();
+    const identifier = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+    if (!identifier.test(packageName)) return { ok: false, error: 'Use a fully qualified Android package name.' };
+    if (!identifier.test(permissionName)) return { ok: false, error: 'Use a fully qualified Android permission name.' };
+    await ensure();
+    const result = await adb(['shell', 'pm', 'grant', packageName, permissionName]);
+    if (!result.ok) {
+      return { ...result, package: packageName, permission: permissionName,
+        error: 'Android refused the permission grant. It may be undeclared, special, signature-protected, or unavailable for this app.' };
+    }
+    const check = await adb(['shell', 'pm', 'check-permission', permissionName, packageName]);
+    const granted = check.ok && /^granted\b/i.test(check.output.trim());
+    return { ok: granted, package: packageName, permission: permissionName,
+      verified: granted, output: granted ? `Android confirms ${permissionName} is granted to ${packageName}.` :
+        `Grant command returned, but Android did not confirm the permission state: ${check.output || check.error || 'no result'}` };
+  },
+
   // ── screen ─────────────────────────────────────────────────────
   async screencap(path) {
     await ensure();

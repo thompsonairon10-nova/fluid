@@ -388,7 +388,7 @@ function mcpTools(rea, assistantBackend, assistantNames) {
 
     // Phone / device
     A('nova_powers_adb_action','ADB action (legacy)','Run an ADB subcommand (signing-key pushes blocked by policy). Args: subcmd.',{ subcmd:{type:'string'} },['subcmd'],{access:'approval'}),
-    A('nova_powers_phone_debug','Phone debug (ADB/Android)','ADB/device debug actions.',{ action:{type:'string'} },['action'],{access:'approval'}),
+    A('nova_powers_phone_debug','Phone debug (ADB/Android)','ADB/device debug actions, including owner-approved Android runtime permission grants that the device allows.',{ action:{type:'string'}, package:{type:'string'}, permission:{type:'string'}, apk:{type:'string'}, path:{type:'string'}, downgrade:{type:'boolean'}, serial:{type:'string'}, cmd:{type:'string'}, command:{type:'string'}, filter:{type:'string'}, lines:{type:'number'} },['action'],{access:'approval'}),
     A('nova_powers_phone_link','Nova phone live link','Status/pair/task/tap/swipe/type/shot/shell over Nova stream link.',{ action:{type:'string'}, text:{type:'string'}, message:{type:'string'} },['action'],{access:'approval'}),
     A('nova_powers_phone_workshop','Nova phone workshop','Status/build/verify/install phone workshop tasks on PC.',{ action:{type:'string'} },['action'],{access:'approval'}),
     A('nova_powers_droid_phone','Droid phone control (MCP bridge)','Droid MCP phone control actions (status/tools/call).',{ action:{type:'string'}, name:{type:'string'}, arguments:{type:'object'} },['action'],{access:'approval'}),
