@@ -22,6 +22,20 @@ test('narration is limited to build, coding, and debugging work', () => {
   assert.equal(isWorkNarrationRequest('launch the app and debug it'), false);
 });
 
+test('quiet turns never enqueue introductory speech or interrupt replies', () => {
+  const events = [];
+  const session = new NarrationSession({ emit: event => events.push(event) });
+  for (const text of ['what is the weather', 'open Safari']) {
+    session.startTurn(text, { enabled: isWorkNarrationRequest(text) });
+    session.onStep({type:'action', tool:'search_web'});
+    session.finishTurn({answer:'OK'});
+  }
+  assert.deepEqual(events, []);
+  assert.deepEqual(session.snapshot().items, []);
+  session.startTurn('build a page');
+  assert.ok(events[0].speak);
+});
+
 test('narration emits confirmed action, streamed log, and result', () => {
   const events = [];
   const saved = [];

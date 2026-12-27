@@ -225,6 +225,8 @@ export class NarrationSession {
     this.lastThought = '';
     this.turnId = this.nextId('turn');
     this.turnEnabled = this.enabled && enabled;
+    this.current = null;
+    if (!this.turnEnabled) return;
     this.push({
       id: this.turnId,
       status: 'running',

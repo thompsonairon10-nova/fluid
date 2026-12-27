@@ -23,6 +23,72 @@ function showNarration(event){
  const spoken=[];if(status==='failed')spoken.push('This step failed');else if(status==='blocked')spoken.push('This step is blocked');else if(status==='cancelled')spoken.push('This step was cancelled');else if(status==='completed')spoken.push('This step completed');if(doing)spoken.push('I am '+doing);if(why)spoken.push('because '+why);if(using)spoken.push('I am using '+using);if(progress)spoken.push('Progress is '+progress);if(result)spoken.push('The result is '+result);if(error)spoken.push('The error is '+error);if(next)spoken.push('Next I will '+next);if(!spoken.length)spoken.push(narrationPlainText(event.speak)||'Starting the next step');speakNarration(spoken.join('. ')+'.');
 }
 `;
+// Keep the approved scene and playback. Prepare its existing mouth pose while
+// synthesizing, and buffer at most one additional clip during playback.
+const begin = html.indexOf(' const parts=text.trim().match(', html.indexOf('async function speakReply'));
+const end = html.indexOf(' for(let i=0;i<100&&id===seq', begin);
+const playback = 'node.onended=resolve;node.start()';
+if (begin < 0 || end < 0 || !html.includes(playback)) throw Error('Voice playback markers missing');
+html = html.slice(0, begin) + String.raw`
+ const reply=text.trim();
+ const lead=liveSession && reply.length>96 && reply.slice(0,97).match(/^.{12,95}?[.!?,;:](?=\s)|^[\s\S]{48,95}(?=\s)/);
+ const tail=reply.slice(lead?lead[0].length:0).trim();
+ const parts=tail.match(liveSession?/[\s\S]{1,96}(?:\s|$)|[\s\S]{1,96}/g:/[\s\S]{1,360}(?:\s|$)|[\s\S]{1,360}/g)||[];
+ if(lead)parts.unshift(lead[0]);
+ stage.dataset.speech='loading';speaker.textContent='…';
+ manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
+ async function prepare(part){
+   try{
+     const raw=await voice('say',part);
+     if(id!==seq)return {};
+     return {audio:await ctx.decodeAudioData(new Uint8Array(raw).buffer)};
+   }catch(error){return {error}}
+ }
+ let ready=prepare(parts[0]);
+ for(let index=0;index<parts.length;index++){
+   const {audio,error}=await ready;
+   if(id!==seq)return;
+   if(!audio)throw error;
+   speakingAudio=true;
+` + html.slice(end);
+html=html.replace(playback, playback+';if(index+1<parts.length)ready=prepare(parts[index+1])');
+// At 16 kHz, four consecutive quiet 1024-sample frames give 256 ms
+// of endpoint evidence. No additional cooldown after speech or Escape.
+function interruptSpeech(s,samples){
+ if(!s.echoSafe||!source||!speakingAudio||nativeBusy||fxSource||input.value.trim())return false;
+ let energy=0;
+ for(const sample of samples)energy+=sample*sample;
+ if(Math.sqrt(energy/samples.length)<=Math.max(.035,s.floor*5))return false;
+ (s.interrupt??=[]).push(Int16Array.from(samples,v=>Math.max(-1,Math.min(1,v))*32767));
+ if(s.interrupt.length<4)return true;
+ narrationSpeechQueue.length=0;
+ silence();resetGate(s);
+ s.frames=s.interrupt;s.interrupt=[];s.voiced=4;s.turn=turnRevision;
+ voiceLabel('Talk · Off');return true;
+}
+async function hearLive(s,pcm){
+ try{return await voice('whisper',pcm)}
+ catch(error){
+   if(liveSession!==s||s.turn!==turnRevision||suppressed())return '';
+   if(!/busy|temporar|EAGAIN|unavailable/i.test(String(error)))throw error;
+   return voice('whisper',pcm);
+ }
+}
+for(const [from,to] of [
+ ['if(s.quiet<13)return;', 'if(s.quiet<4)return;'],
+ ['s.pending=false;s.resume=performance.now()+650','s.pending=false'],
+ ['s.resume=now+520;resetGate(s)','resetGate(s)'],
+ [' const now=performance.now();\n if(suppressed())',' if(suppressed())'],
+ ['function acceptFrame(s,samples){',interruptSpeech+'\n'+hearLive+'\nfunction acceptFrame(s,samples){'],
+ ['if(suppressed()){resetGate(s)', 'if(suppressed()&&interruptSpeech(s,samples))return;\n s.interrupt=[];\n if(suppressed()){resetGate(s)'],
+ ['s.stream=media;', 's.stream=media;s.echoSafe=media.getAudioTracks()[0]?.getSettings?.()?.echoCancellation===true;'],
+ ["const heard=String(await voice('whisper',pcm)).trim();","const heard=String(await hearLive(s,pcm)).trim();"],
+ [' if(now<s.resume)return;\n',''],
+ [';if(liveSession)liveSession.resume=performance.now()+700',''],
+]){
+ if(!html.includes(from))throw Error('Live audio timing marker missing: '+from);
+ html=html.replace(from,to);
+}
 const eventMarker='window.powersNativeEvent=(event)=>{';
 if(!html.includes(eventMarker))throw Error('Approved renderer event bridge marker not found.');
 html=html.replace(eventMarker,bridge+'\n'+eventMarker);

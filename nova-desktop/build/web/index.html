@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gBVIxQZCF5rnswtiaDsf1y2Cz7I4ZQX7ExZ1ThT9Zg='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OmUYw3BKv77QRxJdweUrbdaoGq7sWGkdV/nE8PCoDX0='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2271,18 +2271,33 @@ async function speakReply(text){
  silence();if(fxGain)fxGain.gain.value=.008;const id=seq;
  try{
  await audioContext();if(id!==seq)return;
- const parts=text.trim().match(/[\s\S]{1,360}(?:\s|$)|[\s\S]{1,360}/g);
+
+ const reply=text.trim();
+ const lead=liveSession && reply.length>96 && reply.slice(0,97).match(/^.{12,95}?[.!?,;:](?=\s)|^[\s\S]{48,95}(?=\s)/);
+ const tail=reply.slice(lead?lead[0].length:0).trim();
+ const parts=tail.match(liveSession?/[\s\S]{1,96}(?:\s|$)|[\s\S]{1,96}/g:/[\s\S]{1,360}(?:\s|$)|[\s\S]{1,360}/g)||[];
+ if(lead)parts.unshift(lead[0]);
  stage.dataset.speech='loading';speaker.textContent='…';
- for(const part of parts){
- if(id!==seq)return;
- const raw=await voice('say',part),audio=await ctx.decodeAudioData(new Uint8Array(raw).buffer);if(id!==seq)return;
- speakingAudio=true;manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
+ manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
+ async function prepare(part){
+   try{
+     const raw=await voice('say',part);
+     if(id!==seq)return {};
+     return {audio:await ctx.decodeAudioData(new Uint8Array(raw).buffer)};
+   }catch(error){return {error}}
+ }
+ let ready=prepare(parts[0]);
+ for(let index=0;index<parts.length;index++){
+   const {audio,error}=await ready;
+   if(id!==seq)return;
+   if(!audio)throw error;
+   speakingAudio=true;
  for(let i=0;i<100&&id===seq&&(stage.dataset.bodyPhase!=='centered'||meshCanvas.dataset.shape!=='18'||Number(meshCanvas.dataset.morphProgress)<.94);i++)await new Promise(r=>setTimeout(r,40));
  if(id!==seq)return;
  const node=source=ctx.createBufferSource(),gain=ctx.createGain();gain.gain.value=.63;
  meter=ctx.createAnalyser();meter.fftSize=1024;buf=new Float32Array(1024);node.buffer=audio;node.connect(meter).connect(gain).connect(ctx.destination);
  stage.dataset.speech='playing';speaker.textContent='Mute';
- await new Promise(resolve=>{node.onended=resolve;node.start()});node.disconnect();gain.disconnect();if(id!==seq)return;source=null;meter=null;
+ await new Promise(resolve=>{node.onended=resolve;node.start();if(index+1<parts.length)ready=prepare(parts[index+1])});node.disconnect();gain.disconnect();if(id!==seq)return;source=null;meter=null;
  }
  stage.dataset.speech='ended';
  }catch{if(id===seq){stage.dataset.speech='failed';showStatus('Local Heart audio unavailable. Tap Test to retry.')}}
@@ -2304,21 +2319,41 @@ function resetGate(s){s.frames=[];s.pre=[];s.quiet=s.voiced=s.leading=0}
 async function processUtterance(s,pcm){
  s.pending=true;voiceLabel('ASR · Off');
  try{
- const heard=String(await voice('whisper',pcm)).trim();
+ const heard=String(await hearLive(s,pcm)).trim();
  if(liveSession!==s||s.turn!==turnRevision||suppressed())return;
  if(!heard||/^(?:\[.*\]|\(.*\)|[.?!\s]+|thanks? for watching[.!]?|thank you for watching[.!]?)$/i.test(heard))return;
  if(/^(?:nova[, ]+)?(?:stop listening|turn off live|end live)[.?!]?$/i.test(heard)){endLoop('Live voice off.');return}
  input.value=heard;input.dispatchEvent(new Event('input'));form.requestSubmit()
  }catch{if(liveSession===s)endLoop('Local transcription failed. Check Whisper and try Live again.')}
- finally{s.pending=false;s.resume=performance.now()+650}
+ finally{s.pending=false}
 }
 let turnRevision=0;
 form.addEventListener('submit',()=>{turnRevision++},true);
+function interruptSpeech(s,samples){
+ if(!s.echoSafe||!source||!speakingAudio||nativeBusy||fxSource||input.value.trim())return false;
+ let energy=0;
+ for(const sample of samples)energy+=sample*sample;
+ if(Math.sqrt(energy/samples.length)<=Math.max(.035,s.floor*5))return false;
+ (s.interrupt??=[]).push(Int16Array.from(samples,v=>Math.max(-1,Math.min(1,v))*32767));
+ if(s.interrupt.length<4)return true;
+ narrationSpeechQueue.length=0;
+ silence();resetGate(s);
+ s.frames=s.interrupt;s.interrupt=[];s.voiced=4;s.turn=turnRevision;
+ voiceLabel('Talk · Off');return true;
+}
+async function hearLive(s,pcm){
+ try{return await voice('whisper',pcm)}
+ catch(error){
+   if(liveSession!==s||s.turn!==turnRevision||suppressed())return '';
+   if(!/busy|temporar|EAGAIN|unavailable/i.test(String(error)))throw error;
+   return voice('whisper',pcm);
+ }
+}
 function acceptFrame(s,samples){
  if(s!==liveSession||s.pending)return;
- const now=performance.now();
- if(suppressed()){s.resume=now+520;resetGate(s);if(liveButton.textContent!=='Live · Off')voiceLabel('Live · Off');return}
- if(now<s.resume)return;
+ if(suppressed()&&interruptSpeech(s,samples))return;
+ s.interrupt=[];
+ if(suppressed()){resetGate(s);if(liveButton.textContent!=='Live · Off')voiceLabel('Live · Off');return}
  let sum=0;for(const v of samples)sum+=v*v;
  const rms=Math.sqrt(sum/samples.length),hot=rms>Math.max(.009,Math.min(.085,s.floor*3.2));
  const chunk=Int16Array.from(samples,v=>Math.max(-1,Math.min(1,v))*32767);
@@ -2331,7 +2366,7 @@ function acceptFrame(s,samples){
  }
  s.frames.push(chunk);s.quiet=hot?0:s.quiet+1;if(hot)s.voiced++;
  if(s.frames.length>=450){endLoop('Voice turn too long. Nothing sent. Tap Live to restart.');return}
- if(s.quiet<13)return;
+ if(s.quiet<4)return;
  if(s.voiced>=4){
  const pcm=new Int16Array(s.frames.length*1024);s.frames.forEach((f,i)=>pcm.set(f,1024*i));void processUtterance(s,pcm)
  }
@@ -2352,7 +2387,7 @@ async function beginLoop(){
  if(generation!==liveGeneration)return;
  const media=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
  if(generation!==liveGeneration){media.getTracks().forEach(t=>t.stop());return}
- s.stream=media;s.audio=new AudioContext({sampleRate:16000});await s.audio.resume();
+ s.stream=media;s.echoSafe=media.getAudioTracks()[0]?.getSettings?.()?.echoCancellation===true;s.audio=new AudioContext({sampleRate:16000});await s.audio.resume();
  if(generation!==liveGeneration)return;
  if(s.audio.sampleRate!==16000)throw Error('rate');
  media.getAudioTracks()[0].onended=()=>{if(liveSession===s)endLoop('Microphone disconnected.')};
@@ -2365,7 +2400,7 @@ async function beginLoop(){
 liveButton.onclick=beginLoop;
 window.addEventListener('pagehide',()=>endLoop());
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&!e.repeat&&(speakingAudio||source||stage.dataset.speech==='loading')){e.stopImmediatePropagation();silence();if(liveSession)liveSession.resume=performance.now()+700}
+ if(e.key==='Escape'&&!e.repeat&&(speakingAudio||source||stage.dataset.speech==='loading')){e.stopImmediatePropagation();silence()}
 },true);
 
 
