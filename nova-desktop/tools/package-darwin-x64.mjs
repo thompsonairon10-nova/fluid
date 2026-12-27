@@ -50,8 +50,8 @@ try {
  await copySourceTree(join(stage,'Nova-Powers-CLI'),join(stage,'powers'));
  await copySourceTree(join(root,'powers'),join(stage,'powers'));
  await verifyCliEngineRegistry({cliRoot:join(stage,'Nova-Powers-CLI'),runtimeRoot:join(stage,'powers')});
- const runtimeManifest=JSON.parse(await readFile(join(stage,'powers/package.json'),'utf8'));
- const runtimeLock=JSON.parse(await readFile(join(stage,'powers/package-lock.json'),'utf8'));
+ const runtimeManifest=JSON.parse(await readFile(join(stage,'Nova-Powers-CLI/package.json'),'utf8'));
+ const runtimeLock=JSON.parse(await readFile(join(stage,'Nova-Powers-CLI/package-lock.json'),'utf8'));
  const actual=runtimeManifest.dependencies??{}, locked=runtimeLock.packages?.['']?.dependencies??{};
  if(JSON.stringify(Object.entries(actual).sort())!==JSON.stringify(Object.entries(locked).sort()))throw Error('Runtime dependency lock mismatch: reconcile powers with the vendored lock before packaging.');
  await requireFile(join(stage,'powers/desktop-health.mjs'));
@@ -59,7 +59,7 @@ try {
  await requireFile(join(stage,'powers/nova-instant-local.mjs'));
  // Verify all statically reachable imports before making an app.
  await build({entryPoints:[join(stage,'src/main.mjs')],platform:'node',format:'esm',bundle:true,write:false,packages:'external',external:['electron'],logLevel:'warning'});
- installRuntime(join(stage,'powers'));
+ installRuntime(join(stage,'Nova-Powers-CLI'));
  await mkdir(join(stage,'build/web'),{recursive:true});
  await writeFile(join(stage,'build/web/index.html'),renderer.data);
  await verifyPackagedRenderer(join(stage,'build/web/index.html'));
@@ -87,6 +87,7 @@ try {
  const app=join(results[0],APP_NAME+'.app');
  const resource=join(app,'Contents/Resources/app');
  await verifyPackagedRenderer(join(resource,'build/web/index.html'));
+ await requireFile(join(resource,'Nova-Powers-CLI/nova-powers.mjs'));
  await requireFile(join(resource,'powers/nova-powers.mjs'));
  await requireFile(join(resource,'build/native-window-probe'));
  run('codesign',['--force','--deep','--sign','-',app]);

@@ -41,7 +41,7 @@ export function resolveNodeBinary() {
 export function workerEnv(base, extras = {}) {
   const bin = extras.NOVA_NODE_BIN || resolveNodeBinary();
   const source = base || {};
-  const allowed = /^(PATH|HOME|USER|SHELL|TMPDIR|TEMP|USERPROFILE|ANDROID_HOME|ANDROID_SDK_ROOT|JAVA_HOME|PLAYWRIGHT_BROWSERS_PATH|NOVA_|OPENROUTER_|NVIDIA_|OMNIROUTE_|ROUTER_|EXPERIENTIAL_)$/;
+  const allowed = /^(PATH|HOME|USER|SHELL|TMPDIR|TEMP|USERPROFILE|ANDROID_HOME|ANDROID_SDK_ROOT|JAVA_HOME|PLAYWRIGHT_BROWSERS_PATH|NOVA_LINK_HOME|NOVA_|OPENROUTER_|NVIDIA_|OMNIROUTE_|ROUTER_|EXPERIENTIAL_)$/;
   const env = Object.fromEntries(Object.entries(source).filter(([key]) => allowed.test(key)));
   Object.assign(env, extras, { NOVA_NODE_BIN: bin });
   const dir = dirname(bin);

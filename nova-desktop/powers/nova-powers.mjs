@@ -1,43 +1,43 @@
 #!/usr/bin/env node
 import {desktopHealth} from './desktop-health.mjs';
 import { instantLocalReply } from './nova-instant-local.mjs';
-import { reach } from './nova-reach.mjs';
-import { inventory, workSession, pauseGate, recipes, remoteEvidence } from './nova-work.mjs';
-import { previewSource } from './nova-sandbox.mjs';
+import { reach } from '../Nova-Powers-CLI/nova-reach.mjs';
+import { inventory, workSession, pauseGate, recipes, remoteEvidence } from '../Nova-Powers-CLI/nova-work.mjs';
+import { previewSource } from '../Nova-Powers-CLI/nova-sandbox.mjs';
 // First-class tool (owner pick 2026-12-25): YouTube transcript extractor. Canonical engine: tools/yt_extract.py; this wrapper is the single evolved-tool copy.
-import { yt_transcript } from './tools/yt_transcript.mjs';
-import { skillFactoryTool, factoryPromptBlock, factoryCanHandle, runSkillFactory } from './nova-skill-factory.mjs';
-import { interactionTool, interactionPromptBlock, interactionCanHandle } from './nova-interaction.mjs';
-import { siteAwakenPromptBlock } from './nova-site-awaken.mjs';
-import { awakenContinuousAwareness, awakenJob, continuousAwarenessFailed, jobAwakenPromptBlock, jobCanHandle } from './nova-job-awaken.mjs';
-import { reverseActions } from './nova-reverse.mjs';
-import { fitLine, physicalRows, terminalCols } from './nova-terminal-render.mjs';
+import { yt_transcript } from '../Nova-Powers-CLI/tools/yt_transcript.mjs';
+import { skillFactoryTool, factoryPromptBlock, factoryCanHandle, runSkillFactory } from '../Nova-Powers-CLI/nova-skill-factory.mjs';
+import { interactionTool, interactionPromptBlock, interactionCanHandle } from '../Nova-Powers-CLI/nova-interaction.mjs';
+import { siteAwakenPromptBlock } from '../Nova-Powers-CLI/nova-site-awaken.mjs';
+import { awakenContinuousAwareness, awakenJob, continuousAwarenessFailed, jobAwakenPromptBlock, jobCanHandle } from '../Nova-Powers-CLI/nova-job-awaken.mjs';
+import { reverseActions } from '../Nova-Powers-CLI/nova-reverse.mjs';
+import { fitLine, physicalRows, terminalCols } from '../Nova-Powers-CLI/nova-terminal-render.mjs';
 import {
   parseActionJson, parseActionMatches, parseNativeToolArguments,
   salvageActionJson as salvageParsedActionJson,
-} from './nova-action-parse.mjs';
-import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
-import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from './nova-terminal-model.mjs';
-import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
+} from '../Nova-Powers-CLI/nova-action-parse.mjs';
+import { TOOL_CATALOG } from '../Nova-Powers-CLI/nova-tool-catalog.mjs';
+import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from '../Nova-Powers-CLI/nova-terminal-model.mjs';
+import { terminalStepRecord, terminalStepResult, terminalChatFrame } from '../Nova-Powers-CLI/nova-terminal-step.mjs';
 import {
   classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, looksLikePath,
-} from './nova-terminal-clip.mjs';
+} from '../Nova-Powers-CLI/nova-terminal-clip.mjs';
 import {
   parseSlashMenu, slashMenuHelp, listProviderModels, SLASH_PROVIDERS, SLASH_COMMANDS,
-} from './nova-slash-menu.mjs';
-import { runSlashClickChild } from './nova-slash-click.mjs';
+} from '../Nova-Powers-CLI/nova-slash-menu.mjs';
+import { runSlashClickChild } from '../Nova-Powers-CLI/nova-slash-click.mjs';
 import {
   NVIDIA_API_BASE, DEFAULT_NVIDIA_MODEL, fetchNvidiaModels, nvidiaChatPayload,
   normalizeNvidiaModel, resolveNvidiaApiKey, nvidiaApiKeyFromEnvAndConfig, isNvidiaProvider,
-} from './nova-nvidia-provider.mjs';
+} from '../Nova-Powers-CLI/nova-nvidia-provider.mjs';
 import {
   DEFAULT_OMNIROUTE_HOST, fetchOmniRouteModels, omnirouteChatPayload,
   normalizeOmniRouteModel, resolveOmniRouteApiKey, omnirouteApiKeyFromEnvAndConfig,
   resolveOmniRouteV1Base,
-} from './nova-omniroute-provider.mjs';
-import { GrandmasterEngine } from './nova-grandmaster.mjs';
-import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
-import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
+} from '../Nova-Powers-CLI/nova-omniroute-provider.mjs';
+import { GrandmasterEngine } from '../Nova-Powers-CLI/nova-grandmaster.mjs';
+import { SisterPhoneWorkshop } from '../Nova-Powers-CLI/nova-phone-workshop.mjs';
+import { SisterPhoneBridge } from '../Nova-Powers-CLI/nova-phone-bridge.mjs';
 try {
   const { readFileSync } = await import('node:fs');
   const { join } = await import('node:path');
@@ -56,53 +56,53 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync, } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir, freemem, totalmem, loadavg, availableParallelism, userInfo } from 'node:os';
-import { executionLane, runtimeBudget, relevantFacts } from './nova-runtime-policy.mjs';
-import { compressToolHistory } from './nova-context-compressor.mjs';
-import { agentTool } from './nova-agent-bridge.mjs';
-import { formatToolResult } from './nova-context-manager.mjs';
-import { fingerprint, requestJobId, readJobRecord, writeJobRecord, reserveJobRecord, reconcileJob } from './nova-job-state.mjs';
-import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
-import { slaySamsungPhoneProblems } from './nova-level5.mjs';
-import { SisterForge } from './nova-forge.mjs';
-import { evolvedStats, adversarialSwarm, evolveTool, callEvolvedTool, startOmegaDaemon } from './nova-omega.mjs';
-import { ytExtract, ytExtractMany } from './nova-yt-extract.mjs';
-import { SisterPhoneDebug } from './nova-phone-debug.mjs';
-import { SisterComputer } from './nova-computer.mjs';
-import { macDesktop } from './nova-macos-desktop.mjs';
-import { desktopLease } from './nova-desktop-control.mjs';
-import { observePreferences, preferenceBlock } from './nova-preferences.mjs';
+import { executionLane, runtimeBudget, relevantFacts } from '../Nova-Powers-CLI/nova-runtime-policy.mjs';
+import { compressToolHistory } from '../Nova-Powers-CLI/nova-context-compressor.mjs';
+import { agentTool } from '../Nova-Powers-CLI/nova-agent-bridge.mjs';
+import { formatToolResult } from '../Nova-Powers-CLI/nova-context-manager.mjs';
+import { fingerprint, requestJobId, readJobRecord, writeJobRecord, reserveJobRecord, reconcileJob } from '../Nova-Powers-CLI/nova-job-state.mjs';
+import { SisterTools, defaultShell, isGodMode } from '../Nova-Powers-CLI/nova-tools.mjs';
+import { slaySamsungPhoneProblems } from '../Nova-Powers-CLI/nova-level5.mjs';
+import { SisterForge } from '../Nova-Powers-CLI/nova-forge.mjs';
+import { evolvedStats, adversarialSwarm, evolveTool, callEvolvedTool, startOmegaDaemon } from '../Nova-Powers-CLI/nova-omega.mjs';
+import { ytExtract, ytExtractMany } from '../Nova-Powers-CLI/nova-yt-extract.mjs';
+import { SisterPhoneDebug } from '../Nova-Powers-CLI/nova-phone-debug.mjs';
+import { SisterComputer } from '../Nova-Powers-CLI/nova-computer.mjs';
+import { macDesktop } from '../Nova-Powers-CLI/nova-macos-desktop.mjs';
+import { desktopLease } from '../Nova-Powers-CLI/nova-desktop-control.mjs';
+import { observePreferences, preferenceBlock } from '../Nova-Powers-CLI/nova-preferences.mjs';
 import {
   isRecoveryRead, safeCheckpointTask, saveBackground, readBackground, listBackground,
   processAlive, canAutoRecover, claimRecovery, releaseRecovery
-} from './nova-background-checkpoint.mjs';
-import { SisterBrowser } from './nova-browser.mjs';
-import { NovaProcesses } from './nova-process-manager.mjs';
-import { NovaDebugger } from './nova-debugger.mjs';
-import { runAgentPool } from './nova-agent-pool.mjs';
-import { SisterAppForge } from './nova-appforge.mjs';
-import { SisterMind } from './nova-mind.mjs';
-import { antigravityAction } from './cli/nova-antigravity.mjs';
-import { opencodeAction } from './cli/nova-opencode.mjs';
-import { hermesAction } from './cli/nova-hermes.mjs';
-import { codexAction } from './cli/nova-codex.mjs';
-import { learnSync } from './cli/nova-learn-sync.mjs';
-import { skillShelf } from './cli/nova-skill-shelf.mjs';
-import { routeTask } from './cli/nova-router.mjs';
-import { searchHybrid, hybridText, logExperience } from './nova-rag.mjs';
-import { NovaCapabilities } from './nova-capabilities.mjs';
-import { createCollectiveLedger } from './nova-collective.mjs';
-import { jarvisAction } from './nova-jarvis.mjs';
-import { NovaTransaction } from './nova-transaction.mjs';
-import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from './nova-recovery.mjs';
-import { SisterEngines } from './nova-engines.mjs';
+} from '../Nova-Powers-CLI/nova-background-checkpoint.mjs';
+import { SisterBrowser } from '../Nova-Powers-CLI/nova-browser.mjs';
+import { NovaProcesses } from '../Nova-Powers-CLI/nova-process-manager.mjs';
+import { NovaDebugger } from '../Nova-Powers-CLI/nova-debugger.mjs';
+import { runAgentPool } from '../Nova-Powers-CLI/nova-agent-pool.mjs';
+import { SisterAppForge } from '../Nova-Powers-CLI/nova-appforge.mjs';
+import { SisterMind } from '../Nova-Powers-CLI/nova-mind.mjs';
+import { antigravityAction } from '../Nova-Powers-CLI/cli/nova-antigravity.mjs';
+import { opencodeAction } from '../Nova-Powers-CLI/cli/nova-opencode.mjs';
+import { hermesAction } from '../Nova-Powers-CLI/cli/nova-hermes.mjs';
+import { codexAction } from '../Nova-Powers-CLI/cli/nova-codex.mjs';
+import { learnSync } from '../Nova-Powers-CLI/cli/nova-learn-sync.mjs';
+import { skillShelf } from '../Nova-Powers-CLI/cli/nova-skill-shelf.mjs';
+import { routeTask } from '../Nova-Powers-CLI/cli/nova-router.mjs';
+import { searchHybrid, hybridText, logExperience } from '../Nova-Powers-CLI/nova-rag.mjs';
+import { NovaCapabilities } from '../Nova-Powers-CLI/nova-capabilities.mjs';
+import { createCollectiveLedger } from '../Nova-Powers-CLI/nova-collective.mjs';
+import { jarvisAction } from '../Nova-Powers-CLI/nova-jarvis.mjs';
+import { NovaTransaction } from '../Nova-Powers-CLI/nova-transaction.mjs';
+import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from '../Nova-Powers-CLI/nova-recovery.mjs';
+import { SisterEngines } from '../Nova-Powers-CLI/nova-engines.mjs';
 import { engineDescriptor } from '../Nova-Powers-CLI/nova-engine-registry.mjs';
-import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
-import { NovaSelfHeal } from './nova-self-heal.mjs';
-import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from './nova-runtime-version.mjs';
-import { droidPhone, configureDroidFromPrompt } from './nova-droid-mcp.mjs';
-import { runNovaGitHub } from './nova-github.mjs';
-import { renderSearchItems } from './nova-search-results.mjs';
-import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
+import { startNovaPowersMcp } from '../Nova-Powers-CLI/nova-powers-mcp.mjs';
+import { NovaSelfHeal } from '../Nova-Powers-CLI/nova-self-heal.mjs';
+import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from '../Nova-Powers-CLI/nova-runtime-version.mjs';
+import { droidPhone, configureDroidFromPrompt } from '../Nova-Powers-CLI/nova-droid-mcp.mjs';
+import { runNovaGitHub } from '../Nova-Powers-CLI/nova-github.mjs';
+import { renderSearchItems } from '../Nova-Powers-CLI/nova-search-results.mjs';
+import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from '../Nova-Powers-CLI/nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scheduleCreate, scheduleList, scheduleDelete, scheduleRun } from './nova-desktop-scheduler.mjs';
 
@@ -141,7 +141,7 @@ export async function assistantTaskAction(action, args = {}) {
       const objective = typeof args.objective === 'string' ? args.objective.trim() : '';
       const assistant = typeof args.assistant === 'string' ? args.assistant.trim().toLowerCase() : '';
       if (!objective || objective.length > 8000) return { ok: false, error: 'Provide an objective of 1–8,000 characters.' };
-      const { discoverAdvisoryAssistants } = await import('./nova-capabilities.mjs');
+      const { discoverAdvisoryAssistants } = await import('../Nova-Powers-CLI/nova-capabilities.mjs');
       if (!discoverAdvisoryAssistants().includes(assistant)) {
         return { ok: false, error: 'This assistant has no installed tool-free advisory adapter.' };
       }
@@ -1948,10 +1948,10 @@ async function callLLMPrimary(messages, maxTokens = 1200, { desktopProvider, loc
   return text.trim();
 }
 
-const STANDARD_10_PATH = join(dirname(fileURLToPath(import.meta.url)), 'skills', 'youtube-powerful-10.md');
+const STANDARD_10_PATH = join(dirname(fileURLToPath(new URL('../Nova-Powers-CLI/nova-powers.mjs', import.meta.url))), 'skills', 'youtube-powerful-10.md');
 const STANDARD_10 = readFileSync(STANDARD_10_PATH, 'utf8');
 
-import { superpowersPrompt } from './nova-superpowers.mjs';
+import { superpowersPrompt } from '../Nova-Powers-CLI/nova-superpowers.mjs';
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 
 The owner's Standard 10 skill is loaded for every task from ${STANDARD_10_PATH}. Apply it within the owner's current instructions and the runtime's actual permissions:
@@ -2231,7 +2231,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return await SisterTools.find_app(act.app || act.name || act.program || act.query || '');
   }
   if (process.platform === 'darwin' && act.tool === 'launch_app') {
-    const {launchGui} = await import('./nova-gui-app.mjs');
+    const {launchGui} = await import('../Nova-Powers-CLI/nova-gui-app.mjs');
     return launchGui(act,signal);
   }
   if (act.tool === 'launch_terminal_app' || act.tool === 'launch_app' || act.tool === 'open_terminal_app') {
@@ -2638,7 +2638,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'computer') {
     const action = String(act.action || 'exec').toLowerCase();
     if (action === 'live') {
-      const { liveDesktop } = await import('./nova-live-desktop.mjs');
+      const { liveDesktop } = await import('../Nova-Powers-CLI/nova-live-desktop.mjs');
       const { image, ...observation } = await liveDesktop({ ...act, action: act.operation }, undefined, signal);
       // Text-only MCP clients receive local Vision labels and coordinates.
       return observation;
@@ -3018,7 +3018,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (!skillMd.startsWith('---')) {
       skillMd = `---\nname: ${skillName}\ndescription: Auto-learned skill: ${topic}\nsources:\n${usable.map(g => `  - ${g.url}`).join('\n')}\ncreated: ${new Date().toISOString()}\n---\n\n` + skillMd;
     }
-    const skillsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+    const skillsDir = join(dirname(fileURLToPath(new URL('../Nova-Powers-CLI/nova-powers.mjs', import.meta.url))), '..', 'skills');
     try { mkdirSync(skillsDir, { recursive: true }); } catch { }
     const skillPath = join(skillsDir, `${skillName}.md`);
     const wr = await SisterTools.write_file(skillPath, skillMd);
@@ -5244,7 +5244,7 @@ In-chat provider controls (no slash commands):
     if (!result.ok) for (const finding of result.findings) { const restored = await NovaSelfHeal.rollback(finding.file); console.error(`[Self-heal] ${finding.file}: ${restored.ok ? 'restored verified backup' : finding.error}`); }
   }).catch(e => console.error(`[Self-heal] Startup check unavailable: ${e.message}`));
   if (args.ui || process.env.NOVA_POWERS_UI === '1') {
-    import('./nova-powers-ui/fancy-server.mjs').then(({ startNovaPowersUi }) => startNovaPowersUi()).then(({ url }) => {
+    import('../Nova-Powers-CLI/nova-powers-ui/fancy-server.mjs').then(({ startNovaPowersUi }) => startNovaPowersUi()).then(({ url }) => {
       console.log(`Nova-Powers interface: ${url}`);
       execFile('cmd.exe', ['/c', 'start', '', url], { windowsHide: true }, () => { });
     }).catch(e => { if (e?.code !== 'EADDRINUSE') console.error(`Nova-Powers interface: ${e.message}`); });

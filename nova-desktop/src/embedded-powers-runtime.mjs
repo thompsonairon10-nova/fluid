@@ -20,7 +20,7 @@ async function loadPowers() {
     runConversation = mod.runConversation;
     bindDesktopRuntime(()=>typeof runSisterRequest==='function');
     try {
-      const tools = await import('../powers/nova-tools.mjs');
+      const tools = await import('../Nova-Powers-CLI/nova-tools.mjs');
       if (tools.SisterTools && !tools.SisterTools.__fluidStreamWrapped) {
         const original = tools.SisterTools.run_command.bind(tools.SisterTools);
         tools.SisterTools.run_command = async (cmd, opts = {}) => {
@@ -173,7 +173,7 @@ export class EmbeddedPowers {
     return this.selection
   }
   async browserFrame(signal){
-   const {SisterBrowser}=await import('../powers/nova-browser.mjs');
+   const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
    if(signal.aborted||!(await SisterBrowser.status()).open)return null;
    const shot=await SisterBrowser.screenshot('nova-powers-ui-browser.png',{fullPage:false});
    if(!shot.ok||signal.aborted)return null;
