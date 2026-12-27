@@ -44,13 +44,28 @@ function syncTranscript(){
   if(!row){
    row=document.createElement('article');row.className=entry.role;
    const label=document.createElement('span');label.className='who';label.textContent=entry.role==='user'?'You':entry.role==='powers'?'Powers':'';
-   const content=document.createElement('p');row.append(label,content);rail.append(row);rows.set(entry.id,row);
+   const content=document.createElement('p');row.append(label,content);
+   if(entry.role==='user'||entry.role==='powers'){
+    const copy=document.createElement('button');copy.type='button';copy.className='copy-message';copy.setAttribute('aria-label','Copy message');copy.title='Copy message';copy.setAttribute('data-copy-message','');row.append(copy);
+   }
+   rail.append(row);rows.set(entry.id,row);
   }
-  const content=row.lastElementChild;if(content.textContent!==entry.text)content.textContent=entry.text;
+  const content=row.querySelector('p');if(content.textContent!==entry.text)content.textContent=entry.text;
  }
  rail.hidden=!messagesVisible||!transcript.items.length;stage.classList.toggle('has-chat',messagesVisible&&!!transcript.items.length);stage.classList.toggle('body-front',bodyFront);
  if(atBottom)rail.scrollTop=rail.scrollHeight;
 }
+async function copyMessage(button){
+ const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;
+ const text=content.textContent||'';if(!text)return;
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+  else{const selection=window.getSelection();const range=document.createRange();range.selectNodeContents(content);selection.removeAllRanges();selection.addRange(range);document.execCommand('copy');selection.removeAllRanges();}
+  button.dataset.copied='true';button.setAttribute('aria-label','Copied');button.title='Copied';
+  clearTimeout(Number(button.dataset.copyTimer));button.dataset.copyTimer=String(setTimeout(()=>{button.dataset.copied='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400));
+ }catch{button.dataset.copyError='true';button.setAttribute('aria-label','Copy failed');button.title='Copy failed';setTimeout(()=>{button.dataset.copyError='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400);}
+}
+rail.addEventListener('click',event=>{const button=event.target.closest?.('[data-copy-message]');if(button)void copyMessage(button);});
 function showStatus(text){transcript.status(text);syncTranscript();}
 
 const bodyActivity=new BodyActivity();let lastEscape=-Infinity;
@@ -163,6 +178,7 @@ form.addEventListener('submit',event=>{
  if(nativeBusy){stopCurrent();return;}
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
  transcript.startUser(value.text);syncTranscript();
+ input.value='';input.style.height='';
  const waterCommands={'water splash':'splash','pause water':'pause','resume water':'resume','rotate water':'rotate','reset water':'reset','slow water':'slow','normal water speed':'normal'};
  const key=value.text.toLowerCase().trim().replace(/[.!?]+$/,'');
  const overlay=overlayCommand(key);if(overlay){

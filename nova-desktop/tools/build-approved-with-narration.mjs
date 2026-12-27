@@ -13,6 +13,21 @@ let html = await readFile(sourcePath, 'utf8');
 const marker = 'NOVA_LIVE_NARRATION_ENGINE_V1';
 const bridge = String.raw`
 // ${marker}: behavior bridge only. The approved 3D renderer and layout remain unchanged.
+function copyMessageButton(row){
+ const button=document.createElement('button');button.type='button';button.className='copy-message';button.setAttribute('aria-label','Copy message');button.title='Copy message';button.setAttribute('data-copy-message','');row.append(button);return button;
+}
+async function copyTranscriptMessage(button){
+ const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;const text=content.textContent||'';if(!text)return;
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+  else{const selection=window.getSelection();const range=document.createRange();range.selectNodeContents(content);selection.removeAllRanges();selection.addRange(range);document.execCommand('copy');selection.removeAllRanges();}
+  button.dataset.copied='true';button.setAttribute('aria-label','Copied');button.title='Copied';clearTimeout(Number(button.dataset.copyTimer));button.dataset.copyTimer=String(setTimeout(()=>{button.dataset.copied='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400));
+ }catch{button.dataset.copyError='true';button.setAttribute('aria-label','Copy failed');button.title='Copy failed';setTimeout(()=>{button.dataset.copyError='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400);}
+}
+rail.addEventListener('click',event=>{const button=event.target.closest?.('[data-copy-message]');if(button)void copyTranscriptMessage(button);});
+const transcriptCopyStyle=document.createElement('style');transcriptCopyStyle.textContent='.transcript article .copy-message{display:inline-grid;place-items:center;width:22px;height:22px;margin:3px 0 0 6px;padding:0;border:0;border-radius:5px;background:transparent;color:#89969c;vertical-align:top;cursor:pointer;opacity:.72;transition:color .16s ease,background .16s ease,opacity .16s ease}.transcript article .copy-message:hover,.transcript article .copy-message:focus-visible{color:#dbe9eb;background:#1b2528;opacity:1}.transcript article .copy-message:focus-visible{outline:1px solid #90e3dc;outline-offset:1px}.transcript article .copy-message:before{content:"";width:10px;height:11px;border:1.5px solid currentColor;border-radius:2px;box-shadow:3px -3px 0 -1.5px #000,3px -3px 0 0 currentColor}.transcript article .copy-message[data-copied="true"]{color:#90e3dc}.transcript article .copy-message[data-copied="true"]:before{width:11px;height:6px;border-width:0 0 1.5px 1.5px;border-radius:0;transform:rotate(-45deg) translateY(-1px);box-shadow:none}.transcript article .copy-message[data-copy-error="true"]{color:#f0a5a5}';document.head.append(transcriptCopyStyle);
+const transcriptSyncOriginal=syncTranscript;
+syncTranscript=function(){transcriptSyncOriginal();for(const entry of transcript.items){if(entry.role!=='user'&&entry.role!=='powers')continue;const row=rows.get(entry.id);if(row&&!row.querySelector('[data-copy-message]'))copyMessageButton(row);}};
 const narrationSpeechQueue=[];let narrationSpeechDraining=false;
 function narrationPlainText(value){return String(value??'').normalize('NFKC').replace(/\`\`\`[\s\S]*?\`\`\`/g,' ').replace(/\`([^\`]*)\`/g,'$1').replace(/https?:\/\/\S+/gi,' web link ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[^\p{L}\p{N}\s.,!?']/gu,' ').replace(/\s+/g,' ').trim().slice(0,900)}
 async function drainNarrationSpeech(){if(narrationSpeechDraining)return;narrationSpeechDraining=true;try{while(narrationSpeechQueue.length&&!muted){await speakReply(narrationSpeechQueue.shift())}}finally{narrationSpeechDraining=false}}
@@ -92,6 +107,12 @@ const eventMarker='window.powersNativeEvent=(event)=>{';
 if(!html.includes(eventMarker))throw Error('Approved renderer event bridge marker not found.');
 html=html.replace(eventMarker,bridge+'\n'+eventMarker);
 html=html.replace(eventMarker,eventMarker+"\n")
+const submitMarker=' transcript.startUser(value.text);syncTranscript();';
+if(!html.includes(submitMarker))throw Error('Transcript submit marker not found.');
+html=html.replace(submitMarker,submitMarker+"input.value='';input.style.height='';");
+const transcriptContentMarker='const content=row.lastElementChild;if(content.textContent!==entry.text)content.textContent=entry.text;';
+if(!html.includes(transcriptContentMarker))throw Error('Transcript content marker not found.');
+html=html.replace(transcriptContentMarker,'const content=row.querySelector(\'p\');if(content.textContent!==entry.text)content.textContent=entry.text;');
 html=html.replace(" if(!event||typeof event.type!=='string')return;\n bodyActivity.on(event,performance.now());", " if(!event||typeof event.type!=='string')return;\n if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}\n bodyActivity.on(event,performance.now());");
 const scriptMatch=html.match(/<script>([\s\S]*)<\/script>/);if(!scriptMatch)throw Error('Approved renderer inline script not found.');
 const hash=createHash('sha256').update(scriptMatch[1]).digest('base64');html=html.replace(/script-src 'sha256-[^']+'/,`script-src 'sha256-${hash}'`);

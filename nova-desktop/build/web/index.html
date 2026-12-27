@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-kTVdnx2taX6WOOKsshUW7maA0wUZ7SFJqWODU9U9Q48='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PgjfZotxIlKonzvJoZoMNQUU5h2QEoUO5xQ/OgUx/80='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -2208,7 +2208,7 @@ function syncTranscript(){
    const label=document.createElement('span');label.className='who';label.textContent=entry.role==='user'?'You':entry.role==='powers'?'Powers':'';
    const content=document.createElement('p');row.append(label,content);rail.append(row);rows.set(entry.id,row);
   }
-  const content=row.lastElementChild;if(content.textContent!==entry.text)content.textContent=entry.text;
+  const content=row.querySelector('p');if(content.textContent!==entry.text)content.textContent=entry.text;
  }
  rail.hidden=!messagesVisible||!transcript.items.length;stage.classList.toggle('has-chat',messagesVisible&&!!transcript.items.length);stage.classList.toggle('body-front',bodyFront);
  if(atBottom)rail.scrollTop=rail.scrollHeight;
@@ -2491,6 +2491,21 @@ const modelsUI=(()=>{
 
 
 // NOVA_LIVE_NARRATION_ENGINE_V1: behavior bridge only. The approved 3D renderer and layout remain unchanged.
+function copyMessageButton(row){
+ const button=document.createElement('button');button.type='button';button.className='copy-message';button.setAttribute('aria-label','Copy message');button.title='Copy message';button.setAttribute('data-copy-message','');row.append(button);return button;
+}
+async function copyTranscriptMessage(button){
+ const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;const text=content.textContent||'';if(!text)return;
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+  else{const selection=window.getSelection();const range=document.createRange();range.selectNodeContents(content);selection.removeAllRanges();selection.addRange(range);document.execCommand('copy');selection.removeAllRanges();}
+  button.dataset.copied='true';button.setAttribute('aria-label','Copied');button.title='Copied';clearTimeout(Number(button.dataset.copyTimer));button.dataset.copyTimer=String(setTimeout(()=>{button.dataset.copied='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400));
+ }catch{button.dataset.copyError='true';button.setAttribute('aria-label','Copy failed');button.title='Copy failed';setTimeout(()=>{button.dataset.copyError='';button.setAttribute('aria-label','Copy message');button.title='Copy message';},1400);}
+}
+rail.addEventListener('click',event=>{const button=event.target.closest?.('[data-copy-message]');if(button)void copyTranscriptMessage(button);});
+const transcriptCopyStyle=document.createElement('style');transcriptCopyStyle.textContent='.transcript article .copy-message{display:inline-grid;place-items:center;width:22px;height:22px;margin:3px 0 0 6px;padding:0;border:0;border-radius:5px;background:transparent;color:#89969c;vertical-align:top;cursor:pointer;opacity:.72;transition:color .16s ease,background .16s ease,opacity .16s ease}.transcript article .copy-message:hover,.transcript article .copy-message:focus-visible{color:#dbe9eb;background:#1b2528;opacity:1}.transcript article .copy-message:focus-visible{outline:1px solid #90e3dc;outline-offset:1px}.transcript article .copy-message:before{content:"";width:10px;height:11px;border:1.5px solid currentColor;border-radius:2px;box-shadow:3px -3px 0 -1.5px #000,3px -3px 0 0 currentColor}.transcript article .copy-message[data-copied="true"]{color:#90e3dc}.transcript article .copy-message[data-copied="true"]:before{width:11px;height:6px;border-width:0 0 1.5px 1.5px;border-radius:0;transform:rotate(-45deg) translateY(-1px);box-shadow:none}.transcript article .copy-message[data-copy-error="true"]{color:#f0a5a5}';document.head.append(transcriptCopyStyle);
+const transcriptSyncOriginal=syncTranscript;
+syncTranscript=function(){transcriptSyncOriginal();for(const entry of transcript.items){if(entry.role!=='user'&&entry.role!=='powers')continue;const row=rows.get(entry.id);if(row&&!row.querySelector('[data-copy-message]'))copyMessageButton(row);}};
 const narrationSpeechQueue=[];let narrationSpeechDraining=false;
 function narrationPlainText(value){return String(value??'').normalize('NFKC').replace(/\`\`\`[\s\S]*?\`\`\`/g,' ').replace(/\`([^\`]*)\`/g,'$1').replace(/https?:\/\/\S+/gi,' web link ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[^\p{L}\p{N}\s.,!?']/gu,' ').replace(/\s+/g,' ').trim().slice(0,900)}
 async function drainNarrationSpeech(){if(narrationSpeechDraining)return;narrationSpeechDraining=true;try{while(narrationSpeechQueue.length&&!muted){await speakReply(narrationSpeechQueue.shift())}}finally{narrationSpeechDraining=false}}
@@ -2586,7 +2601,7 @@ form.addEventListener('submit',event=>{
  event.preventDefault();
  if(nativeBusy){stopCurrent();return;}
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
- transcript.startUser(value.text);syncTranscript();
+ transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';
  const pick=providerIntent(value.text);if(pick){input.value='';input.style.height='';buttonState();modelsUI.open(pick);return}modelsUI.hide();
  const waterCommands={'water splash':'splash','pause water':'pause','resume water':'resume','rotate water':'rotate','reset water':'reset','slow water':'slow','normal water speed':'normal'};
  const key=value.text.toLowerCase().trim().replace(/[.!?]+$/,'');
