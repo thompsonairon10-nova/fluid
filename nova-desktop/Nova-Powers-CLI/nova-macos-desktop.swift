@@ -139,6 +139,10 @@ func semanticWindow(_ pid: Int32) -> (controls: [SemanticControl], secure: Bool,
     return (controls, secure, bounded)
 }
 switch action {
+case "default-browser":
+    guard let target = URL(string: "https://example.com"),
+          let app = NSWorkspace.shared.urlForApplication(toOpen: target) else { fail("macOS could not identify the default web browser.") }
+    reply(["ok": true, "path": app.path])
 case "ax-info":
     trusted()
     guard let app = NSWorkspace.shared.frontmostApplication,

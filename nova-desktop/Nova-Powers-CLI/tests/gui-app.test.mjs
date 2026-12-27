@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {launchGui} from '../nova-gui-app.mjs';
+import {openMacUrl} from '../../src/nova-gui-app.mjs';
 import {normalizeDesktopLease} from '../nova-desktop-control.mjs';
 test('expired owner takeover no longer blocks Mac actions, but an active takeover still does',()=>{
  assert.equal(normalizeDesktopLease({owner:true,until:900},1000).takenOver,false);
@@ -28,4 +29,14 @@ test('arguments, compound text, and cancelled requests never dispatch',async()=>
 test('active owner takeover blocks GUI launch without invoking LaunchServices',async()=>{
  const calls=[];const result=await launchGui({app:'Preview'},undefined,async(...a)=>calls.push(a),()=>({takenOver:true}));
  assert.equal(result.ok,false);assert.match(result.error,/owner currently controls the Mac/);assert.equal(calls.length,0);
+});
+test('Mac browser URLs use LaunchServices, reject credentials, and respect owner takeover',async()=>{
+ const calls=[];
+ const opened=await openMacUrl('https://example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:false}),async()=>({ok:true,path:'/Applications/Firefox.app'}));
+ assert.equal(opened.ok,true);assert.equal(opened.url,'https://example.com/');
+ assert.deepEqual(calls[0].slice(0,2),['/usr/bin/open',['-a','/Applications/Firefox.app','https://example.com/']]);
+ const rejected=await openMacUrl('https://user:pass@example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:false}));
+ assert.equal(rejected.ok,false);assert.equal(calls.length,1);
+ const paused=await openMacUrl('https://example.com',undefined,async(...args)=>calls.push(args),()=>({takenOver:true}));
+ assert.equal(paused.ok,false);assert.equal(calls.length,1);
 });

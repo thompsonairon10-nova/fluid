@@ -2670,6 +2670,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       const { launchGui } = await import('../src/nova-gui-app.mjs');
       return await launchGui({ app: act.name || act.app || act.path || act.file }, signal);
     }
+    if (process.platform === 'darwin' && ['open-url','open'].includes(action) && process.env.NOVA_FLUID_APP_DATA_DIR) {
+      const { openMacUrl } = await import('../src/nova-gui-app.mjs');
+      return await openMacUrl(act.url || act.text || '', signal);
+    }
     if (action === 'exec' || action === 'run' || action === 'shell') return await SisterComputer.exec(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '' });
     if (action === 'cmd') return await SisterComputer.cmd(act.cmd || act.command || '');
     if (action === 'ps' || action === 'processes') return await SisterComputer.ps({ filter: act.filter || a.filter || '', sort: act.sort || a.sort, limit: act.limit || a.limit });

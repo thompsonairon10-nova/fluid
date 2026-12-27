@@ -48,6 +48,18 @@ export function appOpenIntent(text){
  if(name.includes('/')&&!/^\/.*\.app$/i.test(name))return null;
  return {name,form:null,kind:'native'};
 }
+export function urlOpenIntent(text){
+ const raw=String(text??'').trim().replace(/^(?:hey\s+)?(?:powers|nova)[, ]+/i,'');
+ const match=raw.match(/^(?:(?:please|can you|could you|would you)\s+)*(?:open(?:\s+up)?|go\s+to|visit|navigate\s+to|browse\s+to)\s+(?:(?:the\s+)?browser\s+to\s+)?(.+?)(?:\s+in\s+(?:my\s+)?browser)?\s*[.!?]*$/i);
+ if(!match)return null;
+ let target=match[1].trim();
+ if(/^www\./i.test(target)||!/^https?:\/\//i.test(target))target=`https://${target}`;
+ try{
+  const url=new URL(target);
+  if(!['http:','https:'].includes(url.protocol)||!url.hostname||(!url.hostname.includes('.')&&url.hostname!=='localhost')||url.username||url.password||target.length>2048)return null;
+  return {url:url.toString()};
+ }catch{return null;}
+}
 // Presentation must occur before dispatch, not only a timer. A cancelled
 // prelude returns null forever; a delivered one can never emit twice.
 export class LaunchPrelude {

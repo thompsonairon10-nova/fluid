@@ -1,9 +1,9 @@
 import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
 import {commandRoute,shapeCommand} from '../Resources/shapes.js';
-import {launchGui} from './nova-gui-app.mjs';
+import {launchGui,openMacUrl} from './nova-gui-app.mjs';
 // Powers runtime used by the isolated desktop worker process.
 import { randomUUID } from 'node:crypto';
-import { appOpenIntent, launchIntent, realAppPrompt } from '../Resources/launch.js';
+import { appOpenIntent, launchIntent, realAppPrompt, urlOpenIntent } from '../Resources/launch.js';
 import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
@@ -85,6 +85,14 @@ export class EmbeddedPowers {
     let completed = false;
     try {
    if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
+   const page=urlOpenIntent(text);
+   if(page){
+    this.emit({type:'work-start',tool:'browser_open',detail:page.url});
+    const result=await openMacUrl(page.url,ac.signal);
+    this.emit({type:'work-result',tool:'browser_open',ok:result.ok});
+    if(!result.ok)throw Error(result.error||'No browser launch receipt.');
+    return;
+   }
    const target=appOpenIntent(text);
    if(target){
     const name=target.name==='web browser'?'browser':target.name;
