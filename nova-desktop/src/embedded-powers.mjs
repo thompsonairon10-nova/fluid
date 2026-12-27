@@ -21,6 +21,7 @@ export class EmbeddedPowers {
     this.selection = saved.selection || null;
     this.options = null;
     this.pending = new Map();
+    this.taskQueue = [];
     this.worker = null;
     this.buffer = '';
     this.restarting = false;
@@ -220,7 +221,28 @@ export class EmbeddedPowers {
       }
     } finally {
       if (this.active === ac) this.active = null;
+      const next = this.taskQueue.shift();
+      if (next) queueMicrotask(() => void this.send(next));
     }
+  }
+
+  queue(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 4000) return false;
+    if (this.active) {
+      this.taskQueue.push(text);
+      this.emit({ type: 'task-queued', message: `Task queued behind the current work. ${this.taskQueue.length} task${this.taskQueue.length === 1 ? '' : 's'} waiting.` });
+      return true;
+    }
+    void this.send(text);
+    return true;
+  }
+
+  async chat(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 4000) return;
+    try { await this.request('chat', { text }, 0); }
+    catch (error) { this.emit({ type: 'chat-failure', message: String(error?.message || error).slice(0, 300) }); }
   }
 
   cancel() {

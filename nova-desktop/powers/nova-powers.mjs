@@ -3626,7 +3626,9 @@ export async function runConversation(input, opts = {}) {
   let governingText = '';
   try { governingText = SisterMind.governingContext?.({ maxChars: 3500 })?.text || ''; } catch { }
   const messages = await fitContext([{ role: 'system', content: governingText ? `${CONVERSE_SYSTEM}\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${governingText}` : CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
-  if (!historyMsgs.length) messages.push({ role: 'user', content: text });
+  if (messages.at(-1)?.role !== 'user' || String(messages.at(-1)?.content || '').trim() !== text) {
+    messages.push({ role: 'user', content: text });
+  }
   let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
   for (let attempt = 0; attempt < 2 && isRefusalReply(reply); attempt++) {
     try {
@@ -3872,6 +3874,13 @@ async function runSisterRequestInner(input, opts = {}) {
     try { observePreferences(input); } catch { /* A memory write must not block a turn. */ }
   }
   try { if (conversation[0]?.role === 'system') conversation[0].content += preferenceBlock(); } catch { }
+  const continuation = /^(?:continue|resume|retry|keep going|finish|pick up|carry on|go on|do the rest|complete it)\b/i.test(String(input || '').trim());
+  conversation.push({
+    role: 'system',
+    content: continuation
+      ? 'TASK CONTINUATION: The owner explicitly asked to continue the task in the current request. Resume only the matching unfinished work; do not switch to an unrelated older task.'
+      : 'NEW TASK BOUNDARY: The owner’s current request below is the active task. Treat older conversation as reference only. Do not resume, repeat, or prioritize an older task unless the current request explicitly asks for continuation.'
+  });
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
   // Handle exact, context-independent read-only queries on this computer.

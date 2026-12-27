@@ -53,6 +53,11 @@ async function handle(msg) {
       send({ id, ok: true, result: true });
       return;
     }
+    if (msg.op === 'a2a') {
+      if (msg.message && typeof msg.message === 'object') send({ op: 'event', event: { type: 'a2a-received', message: msg.message } });
+      send({ id, ok: true, result: true });
+      return;
+    }
     if (msg.op === 'catalog') {
       const result = await client.catalog(msg.choice);
       send({ id, ok: true, result });
@@ -85,7 +90,7 @@ rl.on('line', line => {
   if (!text) return;
   let msg;
   try { msg = JSON.parse(text); } catch { send({ ok: false, error: 'Invalid worker message.' }); return; }
-  if (msg.op === 'cancel' || msg.op === 'ping') void handle(msg);
+    if (msg.op === 'cancel' || msg.op === 'ping' || msg.op === 'chat') void handle(msg);
   else enqueue(() => handle(msg));
 });
 

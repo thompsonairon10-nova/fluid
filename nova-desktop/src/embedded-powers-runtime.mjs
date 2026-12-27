@@ -8,14 +8,16 @@ import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
+let runConversation = null;
 let loadError = '';
 
 async function loadPowers() {
   if (runSisterRequest) return runSisterRequest;
   try {
     const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function') throw Error('Powers source did not export runSisterRequest.');
+    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function') throw Error('Powers source did not export the conversation runtime.');
     runSisterRequest = mod.runSisterRequest;
+    runConversation = mod.runConversation;
     bindDesktopRuntime(()=>typeof runSisterRequest==='function');
     try {
       const tools = await import('../powers/nova-tools.mjs');
@@ -128,6 +130,17 @@ export class EmbeddedPowers {
         this.emit({ type: 'idle' });
       }
       if (!completed && !ac.signal.aborted) this.messages = this.messages;
+    }
+  }
+
+  async chat(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 4000) return;
+    try {
+      const answer = await loadPowers().then(() => runConversation(text));
+      this.emit({ type: 'chat-final', text: String(answer ?? '').slice(0, 100000) });
+    } catch (error) {
+      this.emit({ type: 'chat-failure', message: safeText(error?.message || error, 300) });
     }
   }
 

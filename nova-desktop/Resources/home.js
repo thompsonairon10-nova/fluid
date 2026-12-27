@@ -16,6 +16,7 @@ const $=id=>document.getElementById(id);
 const meshCanvas=$('liquid-mesh');
 const canvas=$('liquid'), fallback=$('fallback'), form=$('message-form'),input=$('message'),projection=$('projection'), feedback=$('feedback'), send=$('send');
 const native=window.powersElectron??window.webkit?.messageHandlers?.powers;
+const slashMenu=$('slash-menu');let slashItems=[],slashVisible=[],slashIndex=0,slashOpen=false,slashCatalogLoaded=false;
 const transcript=new Transcript(), rail=$('transcript'), stage=$('stage');
 const rows=new Map();let messagesVisible=true,bodyFront=true;
 let nativeHandoffState="returned";
@@ -119,7 +120,24 @@ function reset(){running=false;entries=[];index=0;elapsed=0;targetForm=heldForm;
 function show(i){index=i;elapsed=0;targetForm=heldForm;projection.textContent=entries[i];projection.hidden=false;}
 // The visual home stays minimal; native Powers owns real chat execution.
 function start(message){entries=chunks(message);if(!entries.length)return false;running=true;manualDisplay=false;manual=false;targetView={yaw:0,pitch:0};last=performance.now();show(0);return true;}
-function buttonState(){send.disabled=!nativeBusy&&!input.value.trim();send.textContent=nativeBusy?'Stop':'Send';send.setAttribute('aria-label',nativeBusy?'Stop current Powers task':'Send message');}
+function buttonState(){const hasDraft=!!input.value.trim();send.disabled=!nativeBusy&&!hasDraft;send.textContent=nativeBusy&&!hasDraft?'Stop':'Send';send.setAttribute('aria-label',nativeBusy&&!hasDraft?'Stop current Powers task':'Send message');}
+function slashCommandText(text){
+ const match=String(text||'').trim().match(/^\/([^\s]+(?:\s+[^\s]+)?)\s*(.*)$/s);if(!match)return text;
+ const item=slashItems.find(entry=>entry.command.toLowerCase()===match[1].toLowerCase()||entry.command.toLowerCase()===match[1].toLowerCase()+' '+(match[2]||'').split(/\s+/)[0].toLowerCase());
+ if(!item)return text;const rest=item.command.startsWith('skill ')?match[2].replace(/^\S+\s*/,''):match[2];
+ return item.command.startsWith('skill ')?`Use the skill ${item.label} for this task.${rest?` ${rest}`:''}`:`Use the ${item.command} engine for this task.${rest?` ${rest}`:''}`;
+}
+function closeSlashMenu(){slashOpen=false;if(slashMenu)slashMenu.hidden=true}
+function renderSlashMenu(){
+ if(!slashMenu)return;const query=input.value.slice(1).toLowerCase();slashVisible=slashItems.filter(item=>`${item.command} ${item.label} ${item.detail}`.toLowerCase().includes(query)).slice(0,80);slashMenu.replaceChildren();
+ if(!slashVisible.length){closeSlashMenu();return}slashIndex=Math.min(slashIndex,slashVisible.length-1);slashOpen=true;slashMenu.hidden=false;const header=document.createElement('div');header.className='slash-menu-header';header.textContent='Engines and skills · use ↑ ↓ or click';slashMenu.append(header);
+ slashVisible.forEach((item,index)=>{const button=document.createElement('button');button.type='button';button.className='slash-menu-item';button.setAttribute('role','option');button.setAttribute('aria-selected',String(index===slashIndex));const command=document.createElement('span');command.className='slash-command';command.textContent='/'+item.command;const type=document.createElement('span');type.className='slash-type';type.textContent=item.command.startsWith('skill ')?'SKILL':'ENGINE';const detail=document.createElement('span');detail.className='slash-detail';detail.textContent=item.detail||'';button.append(command,type,detail);button.onmouseenter=()=>{slashIndex=index;renderSlashMenu()};button.onclick=()=>{input.value='/'+item.command+' ';input.focus();closeSlashMenu();buttonState()};slashMenu.append(button)});
+}
+async function updateSlashMenu(){
+ if(!input.value.startsWith('/')||input.value.includes('\n')){closeSlashMenu();return}
+ if(!slashCatalogLoaded){try{const catalog=await native?.slashCatalog?.();slashItems=[...(catalog?.engines||[]),...(catalog?.skills||[])];slashCatalogLoaded=true}catch{slashCatalogLoaded=true}}
+ slashIndex=0;renderSlashMenu();
+}
 function temporary(text){reset();projection.textContent=text;projection.hidden=false;feedback.textContent=text;}
 function nativePost(type,fields={}){native?.postMessage({type,...fields});}
 function stopCurrent(){
@@ -169,6 +187,11 @@ window.powersNativeEvent=(event)=>{
   case 'terminal-started': terminal.began();syncTerminal();break;
   case 'terminal-output': terminal.output(event.channel,event.text);syncTerminal();break;
   case 'terminal-result': terminal.result(event.ok,event.summary,event.status,event.exitCode);syncTerminal();speakReply(`The terminal command ${event.ok===false?'finished with an error':'finished'}.`);break;
+  case 'chat-final':
+   if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}
+   break;
+  case 'chat-failure': showStatus(String(event.message||'Chat reply failed.'));break;
+  case 'task-queued': showStatus(String(event.message||'Task queued behind the current work.'));break;
   case 'delta':
    if(visualRequest)break;
    if(typeof event.text==='string'){
@@ -201,11 +224,17 @@ window.powersElectron?.subscribe(window.powersNativeEvent);
 // Like OpenUltron's operator interruption, a deliberate double Escape
 // stops Powers without making a particle drag cancel useful work.
 document.addEventListener('keydown',event=>{if(event.key!=='Escape'||!nativeBusy||event.repeat||event.isComposing)return;const now=performance.now();if(doubleEscape(lastEscape,now)){lastEscape=-Infinity;event.preventDefault();stopCurrent();}else lastEscape=now;});
-send.addEventListener('click',event=>{if(nativeBusy){event.preventDefault();stopCurrent();}});
+send.addEventListener('click',event=>{if(nativeBusy&&!input.value.trim()){event.preventDefault();stopCurrent();}});
 form.addEventListener('submit',event=>{
  event.preventDefault();
- if(nativeBusy){stopCurrent();return;}
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
+ const dispatchText=slashCommandText(value.text);
+ const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+ if(nativeBusy){
+  if(taskRequest){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:dispatchText,lane:'task'});showStatus('Task queued behind the current work.');return;}
+  transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:dispatchText,lane:'conversation'});return;
+ }
+
  transcript.startUser(value.text);syncTranscript();
  input.value='';input.style.height='';
  const waterCommands={'water splash':'splash','pause water':'pause','resume water':'resume','rotate water':'rotate','reset water':'reset','slow water':'slow','normal water speed':'normal'};
@@ -247,19 +276,22 @@ form.addEventListener('submit',event=>{
   return;
  }
  if(native){
-  const taskRequest=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
   launchActive=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
   // Build/create requests must preserve the current particle body while Powers works.
   // Only ordinary chat needs the connection placeholder/reset transition.
-  if(taskRequest)showStatus('Connecting to Powers while keeping the current form.');
-  else{manualDisplay=false;holdMouth=false;temporary('Connecting to Powers…');}
-  buttonState();nativePost('chat',{text:value.text});
+  if(taskRequest){showStatus('Connecting to Powers while keeping the current form.');buttonState();nativePost('chat',{text:dispatchText,lane:'task'});}
+  else{nativeBusy=false;buttonState();nativePost('chat',{text:dispatchText,lane:'conversation'});}
  }else{
   manualDisplay=false;holdMouth=false;reset();input.value='';input.style.height='';feedback.textContent='Powers is not connected.';showStatus('Powers is offline. No live reply received. Connect the existing Powers CLI service on your Mac.');buttonState();
  }
 });
-input.addEventListener('input',()=>{buttonState();input.style.height='auto';input.style.height=Math.min(120,input.scrollHeight)+'px';});
-input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!nativeBusy)form.requestSubmit();}else if(event.key==='Escape'&&!nativeBusy){manualDisplay=false;holdMouth=false;reset();feedback.textContent='Projection cleared.';}});
+input.addEventListener('input',()=>{buttonState();input.style.height='auto';input.style.height=Math.min(120,input.scrollHeight)+'px';void updateSlashMenu();});
+input.addEventListener('keydown',event=>{
+ if(slashOpen&&(event.key==='ArrowDown'||event.key==='ArrowUp')){event.preventDefault();slashIndex=(slashIndex+(event.key==='ArrowDown'?1:-1)+Math.max(1,slashVisible.length))%Math.max(1,slashVisible.length);renderSlashMenu();return}
+ if(slashOpen&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();const choice=slashMenu?.querySelectorAll('.slash-menu-item')[slashIndex];if(choice)choice.click();return}
+ if(slashOpen&&event.key==='Escape'){event.preventDefault();closeSlashMenu();return}
+ if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}else if(event.key==='Escape'&&!nativeBusy){manualDisplay=false;holdMouth=false;reset();feedback.textContent='Projection cleared.';}
+});
 buttonState();
 if(native){input.placeholder='Connecting to Powers…';nativePost('status');}
 // Touch/mouse orbit with pointer capture; keyboard gives equivalent access.

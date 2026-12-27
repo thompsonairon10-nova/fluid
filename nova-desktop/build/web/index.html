@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-A/VhZvTQavdUht6/goNpbqMiL/5mjvsue9iqvra587Y='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Qn04uZ+kP66Bi70W722qvw7CGgfxVVeZJYFQmd8oiTk='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -1388,7 +1388,8 @@ class BodyActivity {
    case 'terminal-start':case 'terminal-started':this.terminal=true;break;
    case 'terminal-result':this.terminal=false;break;
    case 'reset':this.phase='waiting';this.replyAt=-Infinity;break;
-   case 'delta':if(typeof event.text==='string'&&event.text.length)this.phase='reply';break;
+   case 'chat-final':if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}break;
+  case 'delta':if(typeof event.text==='string'&&event.text.length)this.phase='reply';break;
    case 'final':if(typeof event.text==='string'){this.phase='idle';this.replyAt=now;}break;
    case 'failure':this.phase='idle';this.work=0;this.terminal=false;this.replyAt=-Infinity;if(!this.stopping)this.errorAt=now;break;
    case 'idle':this.phase='idle';this.work=0;this.terminal=false;this.stopping=false;break;
@@ -2237,7 +2238,7 @@ function reset(){running=false;entries=[];index=0;elapsed=0;targetForm=heldForm;
 function show(i){index=i;elapsed=0;targetForm=heldForm;projection.textContent=entries[i];projection.hidden=false;}
 // The visual home stays minimal; native Powers owns real chat execution.
 function start(message){entries=chunks(message);if(!entries.length)return false;running=true;manualDisplay=false;manual=false;targetView={yaw:0,pitch:0};last=performance.now();show(0);return true;}
-function buttonState(){send.disabled=!nativeBusy&&!input.value.trim();send.textContent=nativeBusy?'Stop':'Send';send.setAttribute('aria-label',nativeBusy?'Stop current Powers task':'Send message');}
+function buttonState(){const hasDraft=!!input.value.trim();send.disabled=!nativeBusy&&!hasDraft;send.textContent=nativeBusy&&!hasDraft?'Stop':'Send';send.setAttribute('aria-label',nativeBusy&&!hasDraft?'Stop current Powers task':'Send message');}
 function temporary(text){reset();projection.textContent=text;projection.hidden=false;feedback.textContent=text;}
 function nativePost(type,fields={}){native?.postMessage({type,...fields});}
 function stopCurrent(){
@@ -2531,6 +2532,12 @@ function renderTranscriptMessage(content,text){
 rail.addEventListener('click',event=>{const link=event.target.closest?.('[data-message-link]');if(!link)return;event.preventDefault();if(native?.openExternal)void native.openExternal(link.href);});
 const transcriptCopyStyle=document.createElement('style');transcriptCopyStyle.textContent='.transcript article .copy-message{display:inline-grid;place-items:center;width:26px;height:26px;margin:1px 0 0 7px;padding:0;border:1px solid #536266;border-radius:6px;background:#12191b;color:#b8c6c9;vertical-align:top;cursor:pointer;opacity:.95;transition:color .16s ease,background .16s ease,border-color .16s ease}.transcript article .copy-message:hover,.transcript article .copy-message:focus-visible{color:#eafffc;background:#203033;border-color:#90e3dc;opacity:1}.transcript article .copy-message:focus-visible{outline:1px solid #90e3dc;outline-offset:2px}.transcript article .copy-message:before{content:"⧉";font-size:19px;line-height:1;font-weight:500}.transcript article .copy-message[data-copied="true"]{color:#90e3dc}.transcript article .copy-message[data-copied="true"]:before{content:"✓";font-size:17px;font-weight:700}.transcript article .copy-message[data-copy-error="true"]{color:#f0a5a5}.transcript article .message-link{color:#8fe5df;text-decoration:underline;text-decoration-color:#4c8d89;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}.transcript article .message-link:hover,.transcript article .message-link:focus-visible{color:#d5fffb;text-decoration-color:#d5fffb}.transcript article .message-link:focus-visible{outline:1px solid #90e3dc;outline-offset:2px;border-radius:2px}';document.head.append(transcriptCopyStyle);
 const transcriptFormatStyle=document.createElement('style');transcriptFormatStyle.textContent='.transcript article .message-block{margin:0 0 8px}.transcript article .message-block:last-child{margin-bottom:0}.transcript article .message-list{margin:0 0 8px;padding-left:22px}.transcript article .message-list:last-child{margin-bottom:0}.transcript article .message-list li{padding-left:3px;margin:2px 0}.transcript article .message-code{margin:8px 0;padding:9px 10px;overflow:auto;border:1px solid #29383b;border-radius:7px;background:#0b1113;color:#c8f1ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;white-space:pre-wrap}';document.head.append(transcriptFormatStyle);
+const slashPickerStyle=document.createElement('style');slashPickerStyle.textContent='.slash-menu{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 82px);transform:translateX(-50%);width:min(calc(100% - 24px),720px);max-height:min(46vh,360px);overflow:auto;padding:6px;background:#111718f5;border:1px solid #3a4b4e;border-radius:14px;box-shadow:0 14px 44px #000d;z-index:20;backdrop-filter:blur(12px)}.slash-menu[hidden]{display:none}.slash-menu-header{padding:7px 10px;color:#9eafb3;font-size:11px;letter-spacing:.04em;text-transform:uppercase}.slash-menu-item{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#eaf6f5;text-align:left;cursor:pointer;font:inherit}.slash-menu-item:hover,.slash-menu-item[aria-selected="true"]{background:#263b3d}.slash-menu-item .slash-command{color:#91e5df;font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace}.slash-menu-item .slash-type{color:#9aabb0;font-size:11px}.slash-menu-item .slash-detail{grid-column:2;color:#91a2a5;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';document.head.append(slashPickerStyle);
+const slashPicker=(()=>{const menu=document.createElement('section');menu.id='slash-menu';menu.className='slash-menu';menu.setAttribute('role','listbox');menu.setAttribute('aria-label','Engines and skills');menu.hidden=true;document.body.append(menu);let items=[],visible=[],index=0,loaded=false,open=false;
+ function close(){open=false;menu.hidden=true}
+ function render(){const query=input.value.slice(1).toLowerCase();visible=items.filter(item=>(item.command+' '+item.label+' '+(item.detail||'')).toLowerCase().includes(query)).slice(0,80);menu.replaceChildren();if(!visible.length){close();return}index=Math.min(index,visible.length-1);open=true;menu.hidden=false;const header=document.createElement('div');header.className='slash-menu-header';header.textContent='Engines and skills - use up down or click';menu.append(header);visible.forEach((item,itemIndex)=>{const button=document.createElement('button');button.type='button';button.className='slash-menu-item';button.setAttribute('role','option');button.setAttribute('aria-selected',String(itemIndex===index));const command=document.createElement('span');command.className='slash-command';command.textContent='/'+item.command;const type=document.createElement('span');type.className='slash-type';type.textContent=item.command.startsWith('skill ')?'SKILL':'ENGINE';const detail=document.createElement('span');detail.className='slash-detail';detail.textContent=item.detail||'';button.append(command,type,detail);button.onmouseenter=()=>{index=itemIndex;render()};button.onclick=()=>{input.value='/'+item.command+' ';input.focus();close();buttonState()};menu.append(button)})}
+ async function update(){if(!input.value.startsWith('/')||input.value.includes('\n')){close();return}if(!loaded){try{const catalog=await native?.slashCatalog?.();items=[...(catalog?.engines||[]),...(catalog?.skills||[])];loaded=true}catch{loaded=true}}index=0;render()}
+ input.addEventListener('input',()=>void update());input.addEventListener('keydown',event=>{if(!open)return;if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();index=(index+(event.key==='ArrowDown'?1:-1)+Math.max(1,visible.length))%Math.max(1,visible.length);render()}else if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();menu.querySelectorAll('.slash-menu-item')[index]?.click()}else if(event.key==='Escape'){event.preventDefault();close()}});return{close}})();
 const transcriptSyncOriginal=syncTranscript;
 syncTranscript=function(){transcriptSyncOriginal();for(const entry of transcript.items){if(entry.role!=='user'&&entry.role!=='powers')continue;const row=rows.get(entry.id);if(!row)continue;if(!row.querySelector('[data-copy-message]'))copyMessageButton(row);const content=row.querySelector('p');if(content&&(content.textContent!==entry.text||!content.querySelector('[data-message-link]')))renderTranscriptMessage(content,entry.text);}};
 const narrationSpeechQueue=[];let narrationSpeechDraining=false;
@@ -2625,11 +2632,12 @@ window.powersElectron?.subscribe(window.powersNativeEvent);
 // Like OpenUltron's operator interruption, a deliberate double Escape
 // stops Powers without making a particle drag cancel useful work.
 document.addEventListener('keydown',event=>{if(event.key!=='Escape'||!nativeBusy||event.repeat||event.isComposing)return;const now=performance.now();if(doubleEscape(lastEscape,now)){lastEscape=-Infinity;event.preventDefault();stopCurrent();}else lastEscape=now;});
-send.addEventListener('click',event=>{if(nativeBusy){event.preventDefault();stopCurrent();}});
+send.addEventListener('click',event=>{if(nativeBusy&&!input.value.trim()){event.preventDefault();stopCurrent();}});
 form.addEventListener('submit',event=>{
  event.preventDefault();
- if(nativeBusy){stopCurrent();return;}
  const value=cleanMessage(input.value);if(!value.ok){feedback.textContent=value.error;return;}
+ const currentTask=/^(?:please\s+)?(?:build|create|implement|fix|repair)\s+/i.test(value.text);
+ if(nativeBusy){if(currentTask){transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'task'});showStatus('Task queued behind the current work.');return;}transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});return;}
  transcript.startUser(value.text);syncTranscript();input.value='';input.style.height='';
  const pick=providerIntent(value.text);if(pick){input.value='';input.style.height='';buttonState();modelsUI.open(pick);return}modelsUI.hide();
  const waterCommands={'water splash':'splash','pause water':'pause','resume water':'resume','rotate water':'rotate','reset water':'reset','slow water':'slow','normal water speed':'normal'};
@@ -2685,14 +2693,13 @@ form.addEventListener('submit',event=>{
   return;
  }
  if(native){
-  launchActive=false;manualDisplay=false;holdMouth=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false);nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';
-  temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text});
+  launchActive=false;manualDisplay=false;holdMouth=false;nativeHandoffState='returned';stage.classList.toggle('handoff-out',false); if(currentTask){nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text,lane:'task'});}else{input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});}
  }else{
   manualDisplay=false;holdMouth=false;reset();input.value='';input.style.height='';feedback.textContent='Powers is not connected.';showStatus('Powers is offline. No live reply received. Connect the existing Powers CLI service on your Mac.');buttonState();
  }
 });
 input.addEventListener('input',()=>{buttonState();input.style.height='auto';input.style.height=Math.min(120,input.scrollHeight)+'px';});
-input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!nativeBusy)form.requestSubmit();}else if(event.key==='Escape'&&!nativeBusy){manualDisplay=false;holdMouth=false;reset();feedback.textContent='Projection cleared.';}});
+input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}else if(event.key==='Escape'&&!nativeBusy){manualDisplay=false;holdMouth=false;reset();feedback.textContent='Projection cleared.';}});
 buttonState();
 if(native){input.placeholder='Connecting to Powers…';nativePost('status');}
 // Touch/mouse orbit with pointer capture; keyboard gives equivalent access.
