@@ -64,7 +64,7 @@ async function handle(msg) {
       return;
     }
     if (msg.op === 'a2a') {
-      if (msg.message && typeof msg.message === 'object') send({ op: 'event', event: { type: 'a2a-received', message: msg.message } });
+      if (msg.message && typeof msg.message === 'object') client.receiveA2A(msg.message);
       send({ id, ok: true, result: true });
       return;
     }

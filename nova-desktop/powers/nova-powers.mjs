@@ -95,6 +95,7 @@ import { jarvisAction } from './nova-jarvis.mjs';
 import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from './nova-recovery.mjs';
 import { SisterEngines } from './nova-engines.mjs';
+import { engineDescriptor } from '../Nova-Powers-CLI/nova-engine-registry.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
 import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from './nova-runtime-version.mjs';
@@ -103,8 +104,10 @@ import { runNovaGitHub } from './nova-github.mjs';
 import { renderSearchItems } from './nova-search-results.mjs';
 import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scheduleCreate, scheduleList, scheduleDelete, scheduleRun } from './nova-desktop-scheduler.mjs';
 
 const STORE = process.env.NOVA_STORE || join(homedir(), '.nova-cli');
+const PROCESS_STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
 
 // Feed the phone's existing step bubble from the interactive Mac terminal.
 // Keep tool arguments out of these markers.
@@ -2611,6 +2614,19 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'engine' || act.tool === 'engines') {
     const name = act.name || act.engine || act.workflow || act.task || '';
     const params = { ...act, ...(act.args && typeof act.args === 'object' ? act.args : {}) };
+    const descriptor = engineDescriptor(name);
+    const direct = {
+      sister_building: 'building', sister_debugging: 'debugging', sister_coding: 'coding',
+      sister_cloning: 'cloning', sister_reverse: 'reverse', reverse_engineering: 'reverse',
+      learning: 'learning', codegen: 'coding', debugger: 'debugging',
+    }[String(name || '').toLowerCase()];
+    if (direct) return await SisterEngines.run(direct, params);
+    if (descriptor) {
+      const routedTool = descriptor.route.split(', ')[0];
+      if (routedTool && routedTool !== 'engine') {
+        return await executeAction({ ...params, tool: routedTool, _engineDispatch: descriptor.id }, requestLLM, localOnly, signal, workerDepth);
+      }
+    }
     return await SisterEngines.run(name, params);
   }
   if (act.tool === 'clone' || act.tool === 'cloning') {
@@ -2654,10 +2670,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       });
     }
     if (action === 'registry-search') return await SisterComputer.registrySearch(act.term || act.needle, { root: act.root || 'HKCU:\\Software', depth: act.depth });
-    if (action === 'tasks') return await SisterComputer.tasks({ filter: act.filter || '' });
-    if (action === 'task-create') return await SisterComputer.createTask(act.name, { command: act.command || act.file, args: act.args || '', trigger: act.trigger || 'ONLOGON', at: act.at || '' });
-    if (action === 'task-delete') return await SisterComputer.deleteTask(act.name);
-    if (action === 'task-run') return await SisterComputer.runTask(act.name);
+    if (action === 'tasks') return process.platform === 'darwin' ? { ok: true, tasks: scheduleList() } : await SisterComputer.tasks({ filter: act.filter || '' });
+    if (action === 'task-create') return process.platform === 'darwin' ? await scheduleCreate(act.name, { command: act.command || act.file, args: act.args || '', trigger: act.trigger || 'interval', interval: act.interval || act.intervalSeconds, at: act.at || '' }) : await SisterComputer.createTask(act.name, { command: act.command || act.file, args: act.args || '', trigger: act.trigger || 'ONLOGON', at: act.at || '' });
+    if (action === 'task-delete') return process.platform === 'darwin' ? await scheduleDelete(act.name) : await SisterComputer.deleteTask(act.name);
+    if (action === 'task-run') return process.platform === 'darwin' ? await scheduleRun(act.name) : await SisterComputer.runTask(act.name);
     if (action === 'net' || action === 'network') return await SisterComputer.net({ what: act.what || act.kind || 'all' });
     if (action === 'ping') return await SisterComputer.ping(act.host, { count: act.count });
     if (action === 'fetch' || action === 'http') return await SisterComputer.fetchUrl(act.url, { method: act.method || 'GET', body: act.body || '', headers: act.headers || {} });
@@ -3657,7 +3673,7 @@ function jobsDir() { return join(STORE, 'jobs'); }
 function jobRecord(job, status, note = '') {
   const redact = value => SisterTools._redact(String(value || '')).slice(0, 500);
   return {
-    id: job.id, ownerPid: process.pid, input: redact(job.input), inputHash: job.inputHash || '',
+    id: job.id, ownerPid: process.pid, ownerStartedAt: PROCESS_STARTED_AT, input: redact(job.input), inputHash: job.inputHash || '',
     status, round: job.round || 0, lastTool: job.lastTool || '',
     phase: job.phase || '', actionHash: job.actionHash || '',
     startedAt: job.startedAt, updatedAt: new Date().toISOString(), note: redact(note)
@@ -3680,7 +3696,7 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
   }
   const job = {
     id, input: String(input || '').slice(0, 300), inputHash, round: 0,
-    lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false, controller: new AbortController()
+    lastTool: '', startedAt: new Date().toISOString(), ownerStartedAt: PROCESS_STARTED_AT, cancelRequested: false, controller: new AbortController()
   };
   if (requestId && !reserveJobRecord(jobsDir(), jobRecord(job, 'queued'))) {
     return reconcileJob(readJobRecord(jobsDir(), id), input);
@@ -3804,7 +3820,13 @@ export async function resumeInterruptedJobs() {
     try { job = JSON.parse(readFileSync(join(dir, file), 'utf8')); } catch { continue; }
     if (!['running', 'queued'].includes(job.status)) continue;
     if (job.ownerPid) {
-      try { process.kill(job.ownerPid, 0); continue; }
+      try {
+        process.kill(job.ownerPid, 0);
+        if (!job.ownerStartedAt || job.ownerStartedAt === PROCESS_STARTED_AT) continue;
+        writeJobRecord(dir, { ...job, status: 'blocked', note: 'The recorded process ID is now owned by a different process. Review before resuming.', updatedAt: new Date().toISOString() });
+        pending.push(job.id);
+        continue;
+      }
       catch (e) { if (e.code !== 'ESRCH') continue; }
       try {
         writeJobRecord(dir, {

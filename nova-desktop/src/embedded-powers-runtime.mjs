@@ -47,6 +47,15 @@ export class EmbeddedPowers {
     const saved = loadSession();
     this.messages = Array.isArray(saved.messages) ? saved.messages : null;
     this.selection = saved.selection || null;
+    this.a2aInbox = [];
+  }
+
+  receiveA2A(message) {
+    if (!message || typeof message !== 'object') return false;
+    this.a2aInbox.push(message);
+    if (this.a2aInbox.length > 32) this.a2aInbox.splice(0, this.a2aInbox.length - 32);
+    this.emit({ type: 'a2a-received', message });
+    return true;
   }
 
   async check() {
@@ -94,7 +103,9 @@ export class EmbeddedPowers {
    const requestText=action?'User request: '+text+'\nUse your permitted Powers tools to produce the requested artifact in the appropriate technology. Use HTML for a requested web page, not as a substitute for a native app. Work only inside the assigned project workspace, never inside the Fluid application bundle. Stream real command output. Verify the result and report its location. Respect all permissions and safety checks. Ask for essential missing details. Report only verified results or a specific blocker.':prompt;
 
       const pin=this.selection;
-      const answer = await run(requestText, {
+      const inbox = this.a2aInbox.splice(0, this.a2aInbox.length);
+      const routedText = inbox.length ? `${requestText}\n\nVerified A2A worker context:\n${JSON.stringify(inbox).slice(0, 12000)}` : requestText;
+      const answer = await run(routedText, {
         ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
         messages: this.messages || undefined,
         signal: ac.signal,

@@ -85,8 +85,9 @@ function schedule(){
    retry=setTimeout(schedule,2000);
    return;
   }
-  try{startParallelTask(waiting.shift())}
-  catch(error){send({type:'failure',message:error.message})}
+  const item=waiting[0];
+  try{startParallelTask(item.text||item);waiting.shift()}
+  catch(error){item.attempts=(item.attempts||0)+1;if(item.attempts<3){waiting.push(waiting.shift());retry=setTimeout(schedule,500)}else{waiting.shift();send({type:'failure',message:`Task could not start after ${item.attempts} attempts: ${error.message}`})}}
  }
  if(!waiting.length&&!taskWorkers.size&&!client?.active)send({type:'idle'});
 }
@@ -229,7 +230,7 @@ else{
    if(event.sender!==win?.webContents||event.senderFrame?.url!==entryURL||event.senderFrame!==win.webContents.mainFrame)return;
    if(type==='status')void client.check();
    else if(type==='chat'&&lane==='conversation'&&typeof text==='string'&&!text.startsWith('/')&&typeof text==='string'&&text.length<=4000){void normalizeSlashRequest(text).then(request=>client.chat(request));}
-   else if(type==='chat'&&(lane==='task'||String(text).startsWith('/'))&&typeof text==='string'&&text.length<=4000){if(!taskWorkers.size)resetVisual();void normalizeSlashRequest(text).then(request=>{waiting.push(request);schedule()});}
+   else if(type==='chat'&&(lane==='task'||String(text).startsWith('/'))&&typeof text==='string'&&text.length<=4000){if(!taskWorkers.size)resetVisual();void normalizeSlashRequest(text).then(request=>{waiting.push({text:request,attempts:0});schedule()});}
    else if(type==='cancel'){resetVisual();stopTasks();client.cancel();send({type:'idle'});}
   });
   win.on('focus',()=>{if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}});

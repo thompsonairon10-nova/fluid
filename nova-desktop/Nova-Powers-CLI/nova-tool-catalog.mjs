@@ -51,6 +51,8 @@ export const TOOL_CATALOG = [
   ['auto_learn', 'Learn a topic once: search, synthesize, write+verify a skill (topic)'],
   ['learn', 'Learn/save knowledge as a skill (topic)'],
   ['harvest_to_skill', 'Save researched knowledge as a local skill (name, content)'],
+  ['project_learn', 'Save verified project knowledge (project, problem, rootCause, fix, evidence)'],
+  ['project_resume', 'Resume a saved project state (project)'],
   ['absorb_skill', 'Absorb a Hermes-style SKILL.md (url|owner/repo|path)'],
   ['search_skills', 'Search local+GitHub+web skills/tools (query)'],
   ['deep_audit', 'Deep audit: folders/gaps/security/API/config (path)'],

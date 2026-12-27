@@ -23,17 +23,13 @@ import { SisterPhoneDebug } from './nova-phone-debug.mjs';
 import { SisterComputer } from './nova-computer.mjs';
 import { SisterTools } from './nova-tools.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
+import { resolveAdb } from './nova-adb-path.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLONES = join(homedir(), '.nova-cli', 'clones');
 
 function adbBinary() {
-  const candidates = [
-    process.env.ADB,
-    join(homedir(), '.nova-cli', 'platform-tools', 'adb.exe'),
-    join(homedir(), 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
-  ].filter(Boolean);
-  return candidates.find(p => existsSync(p)) || 'adb';
+  return resolveAdb();
 }
 function adb(args, { timeout = 120_000 } = {}) {
   return new Promise(resolve => {
@@ -153,7 +149,7 @@ async function cloning({ what = 'site', target = '', dir = '', maxAssets = 300 }
   }
   if (kind === 'repo' || kind === 'git') {
     const dest = dir ? (isAbsolute(dir) ? dir : join(CLONES, dir)) : join(CLONES, basename(String(target)).replace(/\.git$/i, '') || `repo-${Date.now().toString(36)}`);
-    const r = await SisterComputer.exec(`git clone ${JSON.stringify(String(target))} ${JSON.stringify(dest)}`, { timeout: 300_000 });
+    const r = await new Promise(resolve => execFile('git', ['clone', String(target), dest], { timeout: 300_000, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, output: String(error ? (stderr || stdout || error.message) : stdout || '').trim() })));
     if (r.ok) SisterMind.remember(`clone:repo:${target}`, { target, dir: dest }, { tags: ['clone', 'repo'], source: 'engine' });
     return { ok: r.ok, engine: 'cloning', what: 'repo', dir: dest, output: r.output };
   }
