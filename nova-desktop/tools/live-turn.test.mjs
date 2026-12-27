@@ -43,22 +43,26 @@ test('one transient transcription retry, no replay after session change',async()
  assert.equal(await c.hearLive(c.s,[]),'');
  assert.equal(attempts,3);
 });
-test('speech buffers the next clip during playback and preserves word order',async()=>{
+for(const text of [
+ 'The forecast for tomorrow is sunny with a few scattered clouds in the afternoon.',
+ 'The build is complete. '+'All checks passed. '.repeat(16).trim(),
+])test('speech starts without animation and buffers clips in order for '+text.length+' characters',async()=>{
  const calls=[],played=[];
  const link={connect(){return link},disconnect(){},gain:{}};
  const c={muted:false,liveSession:{},silence(){},fxGain:null,seq:1,audioContext:async()=>{},
-   stage:{dataset:{bodyPhase:'centered'}},meshCanvas:{dataset:{shape:'18',morphProgress:1}},
+   setTimeout,clearTimeout,stage:{dataset:{bodyPhase:'rising'}},meshCanvas:{dataset:{shape:'2',morphProgress:0}},
    speaker:{},startupHome:{choose(){}},reset(){},showStatus:assert.fail,
    voice:async(_,part)=>{calls.push(part);return [calls.length]},
    ctx:{decodeAudioData:async b=>new Uint8Array(b)[0],createAnalyser:()=>link,createGain:()=>link,
      createBufferSource:()=>({...link,start(){played.push(this.buffer);setImmediate(()=>this.onended())}})}};
  runInNewContext(html.slice(html.indexOf('async function speakReply('),html.indexOf('speaker.onclick=')),c);
- const text='The build is complete. '+'All checks passed. '.repeat(16).trim();
  const done=c.speakReply(text);
  await Promise.resolve();
+ assert.equal(!!c.holdMouth,false);
  await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(played.length,1,'audio must start even if the animation never reaches its target');
+ assert.ok(calls[0].length<=42);
  assert.equal(calls.length,2);
- assert.equal(played.length,1);
  await done;
  assert.equal(calls.map(x=>x.trim()).join(' '),text);
  assert.deepEqual(played,calls.map((_,i)=>i+1));

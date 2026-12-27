@@ -23,20 +23,19 @@ function showNarration(event){
  const spoken=[];if(status==='failed')spoken.push('This step failed');else if(status==='blocked')spoken.push('This step is blocked');else if(status==='cancelled')spoken.push('This step was cancelled');else if(status==='completed')spoken.push('This step completed');if(doing)spoken.push('I am '+doing);if(why)spoken.push('because '+why);if(using)spoken.push('I am using '+using);if(progress)spoken.push('Progress is '+progress);if(result)spoken.push('The result is '+result);if(error)spoken.push('The error is '+error);if(next)spoken.push('Next I will '+next);if(!spoken.length)spoken.push(narrationPlainText(event.speak)||'Starting the next step');speakNarration(spoken.join('. ')+'.');
 }
 `;
-// Keep the approved scene and playback. Prepare its existing mouth pose while
-// synthesizing, and buffer at most one additional clip during playback.
+// Keep the idle scene moving until sound is ready. Animation frames must
+// never block playback, including when macOS throttles a background window.
 const begin = html.indexOf(' const parts=text.trim().match(', html.indexOf('async function speakReply'));
-const end = html.indexOf(' for(let i=0;i<100&&id===seq', begin);
+const end = html.indexOf(' const node=source=ctx.createBufferSource()', begin);
 const playback = 'node.onended=resolve;node.start()';
 if (begin < 0 || end < 0 || !html.includes(playback)) throw Error('Voice playback markers missing');
 html = html.slice(0, begin) + String.raw`
  const reply=text.trim();
- const lead=liveSession && reply.length>96 && reply.slice(0,97).match(/^.{12,95}?[.!?,;:](?=\s)|^[\s\S]{48,95}(?=\s)/);
+ const lead=liveSession && reply.length>48 && reply.slice(0,43).match(/^.{8,41}?[.!?,;:](?=\s)|^[\s\S]{16,42}(?=\s)/);
  const tail=reply.slice(lead?lead[0].length:0).trim();
  const parts=tail.match(liveSession?/[\s\S]{1,96}(?:\s|$)|[\s\S]{1,96}/g:/[\s\S]{1,360}(?:\s|$)|[\s\S]{1,360}/g)||[];
  if(lead)parts.unshift(lead[0]);
  stage.dataset.speech='loading';speaker.textContent='…';
- manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
  async function prepare(part){
    try{
      const raw=await voice('say',part);
@@ -49,7 +48,7 @@ html = html.slice(0, begin) + String.raw`
    const {audio,error}=await ready;
    if(id!==seq)return;
    if(!audio)throw error;
-   speakingAudio=true;
+   speakingAudio=true;manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
 ` + html.slice(end);
 html=html.replace(playback, playback+';if(index+1<parts.length)ready=prepare(parts[index+1])');
 // At 16 kHz, four consecutive quiet 1024-sample frames give 256 ms
