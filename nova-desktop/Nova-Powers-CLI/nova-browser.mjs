@@ -202,7 +202,7 @@ async function ensure(engineName) {
     }
   });
   selectedEngine = want.key;
-  state = { browser, context, page, logs, errors, downloads, network, pw, engine: want.key, profileDir: want.bundled ? profileDir : null };
+  state = { browser, context, page, logs, errors, downloads, network, pw, engine: want.key, profileDir: want.bundled ? profileDir : null, pointer: { x:.5, y:.5, owner:'nova' } };
   return state;
 }
 
@@ -335,24 +335,58 @@ async function enumerateFormControls(page) {
 
 export const SisterBrowser = {
   isTakenOver() { return humanTakeover; },
+  pointer() {
+    return state?.pointer ? { ...state.pointer, owner: humanTakeover ? 'you' : 'nova' } : null;
+  },
+  async movePointer(page, x, y, owner = humanTakeover ? 'you' : 'nova') {
+    const viewport = page.viewportSize();
+    if (!viewport?.width || !viewport?.height || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const px = Math.max(0, Math.min(viewport.width - 1, x));
+    const py = Math.max(0, Math.min(viewport.height - 1, y));
+    await page.mouse.move(px, py);
+    if (state) state.pointer = { x: px / viewport.width, y: py / viewport.height, owner };
+    return { x: px, y: py };
+  },
   async humanAction({ type, x, y, text = '', key = '', deltaY = 0 } = {}) {
     if (!humanTakeover) return { ok:false, error:'Take over the browser before sending input.' };
     if (!state?.browser?.isConnected()) return { ok:false, error:'Browser is no longer open.' };
     try {
       const page = state.page;
-      if (type === 'click') await page.mouse.click(Number(x), Number(y));
-      else if (type === 'scroll') await page.mouse.wheel(0, Math.max(-2400, Math.min(2400, Number(deltaY) || 0)));
-      else if (type === 'type') await page.keyboard.insertText(String(text).slice(0, 4000));
-      else if (type === 'press') await page.keyboard.press(String(key).slice(0, 40));
+      const viewport = page.viewportSize();
+      const nx = Number(x), ny = Number(y);
+      const hasPoint = Number.isFinite(nx) && Number.isFinite(ny) && nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
+      const point = hasPoint && viewport ? { x: nx * viewport.width, y: ny * viewport.height } : null;
+      if (['move','click','down','up'].includes(type)) {
+        if (!point) return { ok:false, error:'Invalid browser pointer position.' };
+        await this.movePointer(page, point.x, point.y, 'you');
+        const button = key === 'right' ? 'right' : 'left';
+        if (type === 'click') await page.mouse.click(point.x, point.y, { button, clickCount: Number(deltaY) === 2 ? 2 : 1 });
+        else if (type === 'down') await page.mouse.down({ button });
+        else if (type === 'up') await page.mouse.up({ button });
+      }
+      else if (type === 'scroll') {
+        if (point) await this.movePointer(page, point.x, point.y, 'you');
+        await page.mouse.wheel(0, Math.max(-1800, Math.min(1800, Number(deltaY) || 0)));
+      }
+      else if (type === 'type') {
+        if (typeof text !== 'string' || text.length > 1000 || /[\u0000]/.test(text)) return { ok:false, error:'Typing is limited to 1,000 characters.' };
+        await page.keyboard.insertText(text);
+      }
+      else if (type === 'press') {
+        const safeKey = String(key || '').slice(0, 40);
+        if (!/^(?:[A-Za-z0-9]|Enter|Return|Tab|Escape|Backspace|Delete|Space|Arrow(?:Left|Right|Up|Down)|(?:Meta|Control|Alt|Shift)\+[A-Za-z0-9])$/.test(safeKey)) return { ok:false, error:'Unsupported browser key.' };
+        await page.keyboard.press(safeKey);
+      }
       else return { ok:false, error:'Unsupported browser handoff input.' };
       return { ok:true, output:`Human ${type} input sent to the paused browser.` };
     } catch (error) { return { ok:false, error:error?.message || String(error) }; }
   },
-  async takeOver(enabled) {
+  async takeOver(enabled, { bringToFront = true } = {}) {
     if (enabled) {
       humanTakeover = true;
-      if (state?.page) await state.page.bringToFront().catch(() => {});
-      return { ok: true, takenOver: true, output: 'Browser control is paused for you. Use the visible browser window, then return control here.' };
+      if (bringToFront && state?.page) await state.page.bringToFront().catch(() => {});
+      if (state && !state.pointer) state.pointer = { x: .5, y: .5, owner: 'you' };
+      return { ok: true, takenOver: true, output: 'Browser automation is paused for you. Use the live browser view, then return control to Nova.' };
     }
     if (!state?.browser?.isConnected()) return { ok: false, takenOver: true, error: 'Browser is not open; Nova remains paused until a browser page can be re-read.' };
     try {
@@ -367,6 +401,7 @@ export const SisterBrowser = {
         })),
       }));
       humanTakeover = false;
+      if (state?.pointer) state.pointer = { ...state.pointer, owner: 'nova' };
       return { ok: true, takenOver: false, snapshot, output: `Fresh page and control snapshot captured for ${snapshot.url}` };
     } catch (error) {
       return { ok: false, takenOver: true, error: `Could not verify the page after takeover; Nova remains paused. ${error?.message || error}` };
@@ -374,6 +409,7 @@ export const SisterBrowser = {
   },
   /** Open (or reuse) the browser and go to a URL. */
   async open(url, options = {}) {
+    if (humanTakeover) return { ok: false, error: 'Browser automation is paused for human takeover. Return control to Nova before navigating.' };
     const opts = typeof url === 'object' && url !== null ? url : { ...options, url };
     const target = typeof opts.url === 'string' ? opts.url : '';
     try {
@@ -449,17 +485,20 @@ export const SisterBrowser = {
   async goto(url) { return this.open(url); },
 
   async click(target) {
-    try { const st = await ensure(); await locator(st.page, target).click(); return { ok: true, output: `Clicked ${target}` }; }
+    if (humanTakeover) return { ok: false, error: 'Browser automation is paused for human takeover.' };
+    try { const st = await ensure(); const element = locator(st.page, target); const box = await element.boundingBox().catch(() => null); if (box) await this.movePointer(st.page, box.x + box.width / 2, box.y + box.height / 2, 'nova'); await element.click(); return { ok: true, output: `Clicked ${target}` }; }
     catch (e) { return { ok: false, error: e.message }; }
   },
 
   async fill(target, value) {
-    try { const st = await ensure(); await locator(st.page, target).fill(String(value)); return { ok: true, output: `Filled ${target}` }; }
+    if (humanTakeover) return { ok: false, error: 'Browser automation is paused for human takeover.' };
+    try { const st = await ensure(); const element = locator(st.page, target); const box = await element.boundingBox().catch(() => null); if (box) await this.movePointer(st.page, box.x + box.width / 2, box.y + box.height / 2, 'nova'); await element.fill(String(value)); return { ok: true, output: `Filled ${target}` }; }
     catch (e) { return { ok: false, error: e.message }; }
   },
 
   /** Clear cookies + web storage and reload fresh (stale-cache/session walls). */
   async clearCache() {
+    if (humanTakeover) return { ok: false, error: 'Browser automation is paused for human takeover.' };
     try {
       const st = await ensure();
       await st.context.clearCookies().catch(() => {});
@@ -470,6 +509,7 @@ export const SisterBrowser = {
   },
 
   async press(key = 'Enter') {
+    if (humanTakeover) return { ok: false, error: 'Browser automation is paused for human takeover.' };
     try { const st = await ensure(); await st.page.keyboard.press(String(key)); return { ok: true, output: `Pressed ${key}` }; }
     catch (e) { return { ok: false, error: e.message }; }
   },
@@ -934,6 +974,11 @@ export const SisterBrowser = {
         }
         const label = s.do || s.action || '?';
         try {
+          const selector = s.selector || s.field;
+          if (selector && ['click','fill','type','hover','select','check'].includes(String(label).toLowerCase())) {
+            const box = await locator(st.page, selector).boundingBox().catch(() => null);
+            if (box) await this.movePointer(st.page, box.x + box.width / 2, box.y + box.height / 2, 'nova');
+          }
           const result = await step(st.page, s);
           report.push(`✓ ${i + 1}. ${label}${s.selector ? ` ${s.selector}` : ''}${s.url ? ` ${s.url}` : ''} → ${cap(result)}`);
         } catch (e) {

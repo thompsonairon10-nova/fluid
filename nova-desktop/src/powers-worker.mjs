@@ -120,6 +120,11 @@ async function handle(msg) {
       send({ id, ok: true, result });
       return;
     }
+    if (msg.op === 'browserControl') {
+      const result = await client.browserControl(msg.action, msg.payload || {});
+      send({ id, ok: true, result });
+      return;
+    }
     if (msg.op === 'ping') {
       send({ id, ok: true, result: { pid: process.pid, workspace, execPath: process.execPath, electron: Boolean(process.versions?.electron) } });
       return;
@@ -136,7 +141,7 @@ rl.on('line', line => {
   if (!text) return;
   let msg;
   try { msg = JSON.parse(text); } catch { send({ ok: false, error: 'Invalid worker message.' }); return; }
-    if (msg.op === 'cancel' || msg.op === 'ping' || msg.op === 'chat') void handle(msg);
+    if (msg.op === 'cancel' || msg.op === 'ping' || msg.op === 'chat' || msg.op === 'browserFrame' || msg.op === 'browserControl') void handle(msg);
   else enqueue(() => handle(msg));
 });
 

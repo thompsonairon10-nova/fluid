@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('powersElectron',{
  slashCatalog:()=>ipcRenderer.invoke('powers:slash-catalog'),
  openExternal:url=>ipcRenderer.invoke('powers:open-external',url),
  copyText:text=>ipcRenderer.invoke('powers:copy-text',text),
+ browserControl:(action,payload)=>ipcRenderer.invoke('powers:browser-control',action,payload),
  voice:(k,arg)=>ipcRenderer.invoke('powers:voice',k,arg),
  postMessage(event){
   if(!event||!['status','chat','cancel'].includes(event.type))return;

@@ -301,4 +301,9 @@ export class EmbeddedPowers {
     try { return await this.request('browserFrame', {}, 15000); }
     catch { return null; }
   }
+
+  browserControl(action, payload = {}) {
+    if (!['takeover', 'return', 'input'].includes(action)) return Promise.reject(new Error('Unsupported browser control action.'));
+    return this.request('browserControl', { action, payload }, 10000);
+  }
 }

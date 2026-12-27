@@ -44,6 +44,32 @@ const settingsBridge = String.raw`
 })();
 `;
 const settingsBridgeCode = settingsBridge.replace('__SETTINGS_CSS__', JSON.stringify(settingsCss));
+const browserControlCss = '.stage.browser-live .scene{width:100%;height:100%;margin:0;padding:0;justify-self:center;z-index:1}#browser-surface{position:relative;width:100%;height:100%;min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;outline:none}#browser-surface[data-owner="you"]{cursor:crosshair}#browser-surface img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain}#browser-pointer{position:absolute;z-index:8;display:none;transform:translate(-2px,-2px);pointer-events:none;filter:drop-shadow(1px 2px 3px #000)}#browser-pointer[data-visible="true"]{display:block}#browser-pointer svg{display:block;width:22px;height:29px}#browser-pointer span{position:absolute;left:13px;top:19px;padding:2px 6px;border:1px solid #ffffff55;border-radius:8px;background:#111e;color:#fff;font:600 10px/1.2 system-ui;white-space:nowrap}#browser-pointer[data-owner="you"] span{background:#176d76;border-color:#9cfff2}.browser-controls{position:absolute;z-index:9;top:16px;right:16px;display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #ffffff2b;border-radius:18px;background:#090d12e8;color:#e7eef2;box-shadow:0 4px 18px #0008;font:12px/1.2 system-ui;backdrop-filter:blur(8px)}.browser-controls[hidden]{display:none}.browser-controls button{border:1px solid #5b7479;border-radius:13px;background:#152326;color:#ddfbf7;padding:5px 10px;font:600 12px/1.2 system-ui;cursor:pointer}.browser-controls button:hover,.browser-controls button:focus-visible{border-color:#9ce9e1;outline:none}.browser-controls button:disabled{opacity:.6;cursor:wait}.browser-controls[data-owner="you"]{border-color:#50bfb4}.browser-controls output{color:#afbec3;white-space:nowrap}';
+const browserWorkBridge = String.raw`
+(()=>{
+ const style=document.createElement('style');style.textContent=__BROWSER_CSS__;document.head.append(style);
+ const image=document.getElementById('live-browser'),scene=image?.closest('.scene');if(!image||!scene)return;
+ const surface=document.createElement('div');surface.id='browser-surface';surface.tabIndex=-1;surface.hidden=true;image.replaceWith(surface);surface.append(image);
+ const pointer=document.createElement('div');pointer.id='browser-pointer';pointer.setAttribute('aria-hidden','true');pointer.innerHTML='<svg viewBox="0 0 24 32"><path d="M3 2v23l5.8-5.5 4 9 3.5-1.6-4.2-8.8 8-.5z" fill="#fff" stroke="#131722" stroke-width="1.6" stroke-linejoin="round"/></svg><span>NOVA</span>';surface.append(pointer);
+ const controls=document.createElement('div');controls.className='browser-controls';controls.hidden=true;const owner=document.createElement('output');owner.textContent='NOVA is working';const handoff=document.createElement('button');handoff.type='button';handoff.textContent='Take over';controls.append(owner,handoff);scene.append(controls);
+ let taken=false,down=false,lastMove=0,inputChain=Promise.resolve();
+ function point(event){const rect=image.getBoundingClientRect(),nw=image.naturalWidth||rect.width,nh=image.naturalHeight||rect.height;if(!rect.width||!rect.height)return null;const scale=Math.min(rect.width/nw,rect.height/nh),w=nw*scale,h=nh*scale,ox=(rect.width-w)/2,oy=(rect.height-h)/2,x=(event.clientX-rect.left-ox)/w,y=(event.clientY-rect.top-oy)/h;if(x<0||x>1||y<0||y>1)return null;return{x,y,left:ox+x*w,top:oy+y*h}}
+ function draw(value){if(!value||!Number.isFinite(value.x)||!Number.isFinite(value.y)){pointer.dataset.visible='false';return}const rect=image.getBoundingClientRect(),nw=image.naturalWidth||rect.width,nh=image.naturalHeight||rect.height,scale=Math.min(rect.width/nw,rect.height/nh);pointer.style.left=((rect.width-nw*scale)/2+value.x*nw*scale)+'px';pointer.style.top=((rect.height-nh*scale)/2+value.y*nh*scale)+'px';pointer.dataset.owner=value.owner==='you'?'you':'nova';pointer.firstElementChild?.nextElementSibling&&(pointer.lastElementChild.textContent=value.owner==='you'?'YOU':'NOVA');pointer.dataset.visible='true'}
+ function setOwner(value){taken=!!value;surface.dataset.owner=taken?'you':'nova';surface.tabIndex=taken?0:-1;controls.dataset.owner=taken?'you':'nova';owner.textContent=taken?'You have control':'NOVA is working';handoff.textContent=taken?'Return to Nova':'Take over';if(taken)surface.focus({preventScroll:true})}
+ function send(payload,important=false){if(!taken)return Promise.resolve(null);if(payload.type==='move'&&!important&&performance.now()-lastMove<35)return Promise.resolve(null);if(payload.type==='move')lastMove=performance.now();inputChain=inputChain.then(()=>native?.browserControl?.('input',payload)).then(result=>{if(result?.ok===false)owner.textContent=String(result.error||'Input unavailable').slice(0,90);return result}).catch(error=>{owner.textContent=String(error?.message||'Input unavailable').slice(0,90);return null});return inputChain}
+ handoff.addEventListener('click',async()=>{handoff.disabled=true;owner.textContent=taken?'Returning control…':'Taking control…';try{const result=await native?.browserControl?.(taken?'return':'takeover');if(result?.ok===true)setOwner(!taken);else owner.textContent=String(result?.error||'Browser control unavailable').slice(0,90)}catch(error){owner.textContent=String(error?.message||'Browser control unavailable').slice(0,90)}finally{handoff.disabled=false}});
+ surface.addEventListener('pointermove',event=>{if(!taken)return;const p=point(event);if(!p)return;draw({x:p.x,y:p.y,owner:'you'});void send({type:'move',x:p.x,y:p.y})});
+ surface.addEventListener('pointerdown',event=>{if(!taken)return;const p=point(event);if(!p)return;event.preventDefault();surface.focus({preventScroll:true});surface.setPointerCapture(event.pointerId);down=true;draw({x:p.x,y:p.y,owner:'you'});void send({type:'move',x:p.x,y:p.y},true);void send({type:'down',x:p.x,y:p.y,key:event.button===2?'right':'left'},true)});
+ surface.addEventListener('pointerup',event=>{if(!taken||!down)return;const p=point(event);if(!p)return;event.preventDefault();down=false;draw({x:p.x,y:p.y,owner:'you'});void send({type:'up',x:p.x,y:p.y,key:event.button===2?'right':'left'},true)});
+ surface.addEventListener('pointercancel',event=>{if(!taken||!down)return;const p=point(event);down=false;if(p)void send({type:'up',x:p.x,y:p.y},true)});
+ surface.addEventListener('contextmenu',event=>{if(taken)event.preventDefault()});
+ surface.addEventListener('wheel',event=>{if(!taken)return;event.preventDefault();const p=point(event);void send({type:'scroll',...(p?{x:p.x,y:p.y}:{}),deltaY:Math.max(-1800,Math.min(1800,event.deltaY))},true)},{passive:false});
+ surface.addEventListener('keydown',event=>{if(!taken)return;if(event.key.length===1&&!event.metaKey&&!event.ctrlKey&&!event.altKey){event.preventDefault();void send({type:'type',text:event.key},true);return}const names={Enter:'Enter',Tab:'Tab',Escape:'Escape',Backspace:'Backspace',Delete:'Delete',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',' ':'Space'};let key=names[event.key];if(key&&(event.metaKey||event.ctrlKey||event.altKey||event.shiftKey))key=(event.metaKey?'Meta+':event.ctrlKey?'Control+':event.altKey?'Alt+':event.shiftKey?'Shift+':'')+key;if(key){event.preventDefault();void send({type:'press',key},true)}});
+ surface.addEventListener('paste',event=>{if(!taken)return;const text=event.clipboardData?.getData('text');if(typeof text==='string'&&text.length){event.preventDefault();void send({type:'type',text:text.slice(0,1000)},true)}});
+ window.__novaBrowserWork={frame:event=>{surface.hidden=false;controls.hidden=false;image.hidden=false;if(event?.pointer)draw(event.pointer);else if(!pointer.dataset.visible)draw({x:.5,y:.5,owner:taken?'you':'nova'})},close:()=>{surface.hidden=true;controls.hidden=true;surface.blur();down=false;setOwner(false);pointer.dataset.visible='false'}};
+})();
+`;
+const browserWorkBridgeCode = browserWorkBridge.replace('__BROWSER_CSS__', JSON.stringify(browserControlCss));
 const bridge = String.raw`
 // ${marker}: preserve the approved 3D renderer and add only the requested desktop controls.
 function copyMessageButton(row){
@@ -210,7 +236,7 @@ for(const [from,to] of [
 }
 const eventMarker='window.powersNativeEvent=(event)=>{';
 if(!html.includes(eventMarker))throw Error('Approved renderer event bridge marker not found.');
-html=html.replace(eventMarker,bridge+'\n'+settingsBridgeCode+'\n'+eventMarker);
+html=html.replace(eventMarker,bridge+'\n'+settingsBridgeCode+'\n'+browserWorkBridgeCode+'\n'+eventMarker);
 html=html.replace(eventMarker,eventMarker+"\n")
 const submitMarker=' transcript.startUser(value.text);syncTranscript();';
 if(!html.includes(submitMarker))throw Error('Transcript submit marker not found.');
@@ -239,10 +265,16 @@ const transitionMarker=' transition=retargetShape(transition,activeForm);';
 if(!html.includes(transitionMarker))throw Error('Approved transition marker not found.');
 html=html.replace(transitionMarker," const transitionFrom=transition.to;transition=retargetShape(transition,activeForm);if(transitionFrom!==activeForm)playTransitionSound(activeForm===6||transitionFrom===6?'dissolve':'transform');");
 html=html.replace(" if(!event||typeof event.type!=='string')return;\n bodyActivity.on(event,performance.now());", " if(!event||typeof event.type!=='string')return;\n if(event.type==='narration'||event.type==='narration-update'){showNarration(event);return;}\n bodyActivity.on(event,performance.now());");
+const browserFrameMarker="$('live-browser').src=event.data;$('live-browser').hidden=false;";
+const browserCloseMarker="$('live-browser').hidden=true;$('live-browser').removeAttribute('src');stage.classList.toggle('browser-live',false);";
+if(!html.includes(browserFrameMarker)||!html.includes(browserCloseMarker))throw Error('Approved browser frame markers missing.');
+html=html.replace(browserFrameMarker,browserFrameMarker+'window.__novaBrowserWork?.frame(event);');
+html=html.replace(browserCloseMarker,"window.__novaBrowserWork?.close();"+browserCloseMarker);
 const scriptMatch=html.match(/<script>([\s\S]*)<\/script>/);if(!scriptMatch)throw Error('Approved renderer inline script not found.');
 const hash=createHash('sha256').update(scriptMatch[1]).digest('base64');html=html.replace(/script-src 'sha256-[^']+'/,`script-src 'sha256-${hash}'`);
 const slashStyleHash=createHash('sha256').update(slashPickerCss).digest('base64');
 const settingsStyleHash=createHash('sha256').update(settingsCss).digest('base64');
+const browserControlStyleHash=createHash('sha256').update(browserControlCss).digest('base64');
 if(!/style-src[^;]*'sha256-[^']+'/.test(html))throw Error('Approved renderer style policy not found.');
-html=html.replace(/style-src 'sha256-[^']+'/,match=>`${match} 'sha256-${slashStyleHash}' 'sha256-${settingsStyleHash}'`);
+html=html.replace(/style-src 'sha256-[^']+'/,match=>`${match} 'sha256-${slashStyleHash}' 'sha256-${settingsStyleHash}' 'sha256-${browserControlStyleHash}'`);
 await writeFile(outputPath,html);console.log(`Built ${outputPath} from approved renderer ${approved.digest} with ${marker}.`);

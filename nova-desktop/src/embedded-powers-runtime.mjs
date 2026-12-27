@@ -210,6 +210,13 @@ export class EmbeddedPowers {
    if(!shot.ok||signal.aborted)return null;
    const data=await (await import('node:fs/promises')).readFile(shot.path);
    if(data.length>5242880||data.readUInt32BE(0)!==0x89504e47)return null;
-   return {type:'browser-frame',data:'data:image/png;base64,'+data.toString('base64')}
+   return {type:'browser-frame',data:'data:image/png;base64,'+data.toString('base64'),pointer:SisterBrowser.pointer()}
+  }
+  async browserControl(action,payload={}){
+   const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
+   if(action==='takeover')return SisterBrowser.takeOver(true,{bringToFront:false});
+   if(action==='return')return SisterBrowser.takeOver(false,{bringToFront:false});
+   if(action==='input')return SisterBrowser.humanAction(payload);
+   return {ok:false,error:'Unsupported browser control action.'}
   }
 }
