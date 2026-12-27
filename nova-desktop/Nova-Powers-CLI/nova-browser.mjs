@@ -55,6 +55,17 @@ const ENGINES = {
 
 let state = null; // { browser, context, page, logs, errors, downloads, engine }
 let humanTakeover = false;
+const takeoverWaiters = new Set();
+let browserRunGeneration = 0;
+
+function resumeTakeoverWaiters() {
+  for (const resume of takeoverWaiters) resume();
+  takeoverWaiters.clear();
+}
+
+function waitForTakeoverReturn() {
+  return new Promise(resolve => takeoverWaiters.add(resolve));
+}
 
 function bundledRoot() {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -356,13 +367,19 @@ export const SisterBrowser = {
       const nx = Number(x), ny = Number(y);
       const hasPoint = Number.isFinite(nx) && Number.isFinite(ny) && nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
       const point = hasPoint && viewport ? { x: nx * viewport.width, y: ny * viewport.height } : null;
-      if (['move','click','down','up'].includes(type)) {
+      if (type === 'up') {
+        // A pointer release must work even when the user releases outside the
+        // rendered screenshot. In that case Playwright releases at its last
+        // known pointer position.
+        if (point) await this.movePointer(page, point.x, point.y, 'you');
+        await page.mouse.up({ button: key === 'right' ? 'right' : 'left' });
+      }
+      else if (['move','click','down'].includes(type)) {
         if (!point) return { ok:false, error:'Invalid browser pointer position.' };
         await this.movePointer(page, point.x, point.y, 'you');
         const button = key === 'right' ? 'right' : 'left';
         if (type === 'click') await page.mouse.click(point.x, point.y, { button, clickCount: Number(deltaY) === 2 ? 2 : 1 });
         else if (type === 'down') await page.mouse.down({ button });
-        else if (type === 'up') await page.mouse.up({ button });
       }
       else if (type === 'scroll') {
         if (point) await this.movePointer(page, point.x, point.y, 'you');
@@ -402,10 +419,15 @@ export const SisterBrowser = {
       }));
       humanTakeover = false;
       if (state?.pointer) state.pointer = { ...state.pointer, owner: 'nova' };
+      resumeTakeoverWaiters();
       return { ok: true, takenOver: false, snapshot, output: `Fresh page and control snapshot captured for ${snapshot.url}` };
     } catch (error) {
       return { ok: false, takenOver: true, error: `Could not verify the page after takeover; Nova remains paused. ${error?.message || error}` };
     }
+  },
+  cancelPendingRun() {
+    browserRunGeneration++;
+    resumeTakeoverWaiters();
   },
   /** Open (or reuse) the browser and go to a URL. */
   async open(url, options = {}) {
@@ -460,6 +482,8 @@ export const SisterBrowser = {
   },
 
   async close() {
+    humanTakeover = false;
+    resumeTakeoverWaiters();
     if (!state) return { ok: true, output: 'Browser was not open.' };
     try { await state.browser.close(); } catch { /* already gone */ }
     state = null;
@@ -965,12 +989,16 @@ export const SisterBrowser = {
   async run(steps = [], { browser = '' } = {}) {
     if (!Array.isArray(steps) || !steps.length) return { ok: false, error: 'run needs a non-empty array of steps.' };
     const report = [];
+    const runGeneration = browserRunGeneration;
     try {
       const st = await ensure(browser || undefined);
       for (const [i, s] of steps.entries()) {
         if (humanTakeover) {
-          report.push(`⏸ ${i + 1}. paused — human browser takeover is active; remaining steps were not dispatched.`);
-          break;
+          report.push(`⏸ ${i + 1}. waiting — browser control is with you; this task will resume after you return control.`);
+          await waitForTakeoverReturn();
+          if (runGeneration !== browserRunGeneration) throw new Error('Browser task was cancelled while waiting for control to return.');
+          if (!st.browser.isConnected()) throw new Error('The browser closed while the task was waiting for control to return.');
+          report.push(`↻ ${i + 1}. resumed — fresh browser state is available.`);
         }
         const label = s.do || s.action || '?';
         try {

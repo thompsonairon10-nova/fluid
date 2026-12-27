@@ -176,6 +176,7 @@ export class EmbeddedPowers {
   cancel() {
     this.active?.abort();
     this.sid = null;
+    void import('../Nova-Powers-CLI/nova-browser.mjs').then(({ SisterBrowser }) => SisterBrowser.cancelPendingRun()).catch(() => {});
   }
 
   async catalog(choice){
