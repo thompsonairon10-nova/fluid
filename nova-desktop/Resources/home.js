@@ -17,8 +17,8 @@ const meshCanvas=$('liquid-mesh');
 const canvas=$('liquid'), fallback=$('fallback'), form=$('message-form'),input=$('message'),projection=$('projection'), feedback=$('feedback'), send=$('send');
 const native=window.powersElectron??window.webkit?.messageHandlers?.powers;
 const slashMenu=$('slash-menu');let slashItems=[],slashVisible=[],slashIndex=0,slashOpen=false,slashCatalogLoaded=false;
-const transcript=new Transcript(), rail=$('transcript'), stage=$('stage');
-const rows=new Map();let messagesVisible=true,bodyFront=true;
+const transcript=new Transcript(), rail=$('transcript'), stage=$('stage'),messagesToggle=$('messages-toggle');
+const rows=new Map();let messagesVisible=false,bodyFront=true;
 let nativeHandoffState="returned";
 const terminal=new TerminalMirror(),terminalWindow=$('terminal'),terminalLines=$('terminal-lines'),terminalState=$('terminal-state');
 const workMirror=new TerminalMirror(),workWindow=$('work-window'),workLines=$('work-lines'),workState=$('work-state');
@@ -81,8 +81,10 @@ function syncTranscript(){
   const content=row.querySelector('p');if(content.textContent!==entry.text||!content.querySelector('[data-message-link]'))renderMessage(content,entry.text);
  }
  rail.hidden=!messagesVisible||!transcript.items.length;stage.classList.toggle('has-chat',messagesVisible&&!!transcript.items.length);stage.classList.toggle('body-front',bodyFront);
+ messagesToggle.setAttribute('aria-expanded',String(messagesVisible));messagesToggle.setAttribute('aria-label',messagesVisible?'Hide messages':'Show messages');messagesToggle.title=messagesVisible?'Hide messages':'Show messages';
  if(atBottom)rail.scrollTop=rail.scrollHeight;
 }
+messagesToggle.addEventListener('click',()=>{messagesVisible=!messagesVisible;syncTranscript();});
 async function copyMessage(button){
  const row=button.closest('article');const content=row?.querySelector('p');if(!content)return;
  const text=content.textContent||'';if(!text)return;

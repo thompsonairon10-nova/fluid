@@ -34,6 +34,9 @@
       <textarea id="message" rows="1" maxlength="4000" placeholder="Message Powers · offline preview" required aria-describedby="feedback"></textarea>
       <button type="submit" id="send" aria-label="Send message" title="Send message">Send</button>
     </form>
+    <button id="messages-toggle" class="messages-toggle" type="button" aria-label="Show messages" title="Show messages" aria-expanded="false" aria-controls="transcript">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.25 5.25h15.5v11.5H10l-5.75 3v-14.5Z"/><path d="M8 9.25h8M8 12.75h5.5"/></svg>
+    </button>
     <span id="feedback" class="sr-only" role="status">Powers local connection status.</span>
   </main>
   <script type="module" src="home.js"></script>

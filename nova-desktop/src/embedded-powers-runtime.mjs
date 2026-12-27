@@ -1,6 +1,6 @@
 import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
 import {commandRoute,shapeCommand} from '../Resources/shapes.js';
-import {launchGui,openMacUrl} from './nova-gui-app.mjs';
+import {launchGui} from './nova-gui-app.mjs';
 // Powers runtime used by the isolated desktop worker process.
 import { randomUUID } from 'node:crypto';
 import { appOpenIntent, launchIntent, realAppPrompt, urlOpenIntent } from '../Resources/launch.js';
@@ -9,15 +9,17 @@ import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
 let runConversation = null;
+let runPowersAction = null;
 let loadError = '';
 
 async function loadPowers() {
   if (runSisterRequest) return runSisterRequest;
   try {
     const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function') throw Error('Powers source did not export the conversation runtime.');
+    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function' || typeof mod.executeAction !== 'function') throw Error('Powers source did not export the task and tool runtime.');
     runSisterRequest = mod.runSisterRequest;
     runConversation = mod.runConversation;
+    runPowersAction = mod.executeAction;
     bindDesktopRuntime(()=>typeof runSisterRequest==='function');
     try {
       const tools = await import('../Nova-Powers-CLI/nova-tools.mjs');
@@ -87,14 +89,15 @@ export class EmbeddedPowers {
    if(route==='hold'||route?.shape||shapeCommand(text))throw Error('Visual or ambiguous commands cannot be dispatched as tasks.');
    const page=urlOpenIntent(text);
    if(page){
-    this.emit({type:'work-start',tool:'browser_open',detail:page.url});
-    const result=await openMacUrl(page.url,ac.signal);
-    this.emit({type:'work-result',tool:'browser_open',ok:result.ok});
-    if(!result.ok)throw Error(result.error||'No browser launch receipt.');
+    await loadPowers();
+    this.emit({type:'work-start',tool:'computer',detail:page.url});
+    const result=await runPowersAction({tool:'computer',action:'open-url',url:page.url},async()=>'',false,ac.signal);
+    this.emit({type:'work-result',tool:'computer',ok:result?.ok===true});
+    if(result?.ok!==true)throw Error(result?.error||'The computer tool did not confirm opening the browser page.');
     return;
    }
    const target=appOpenIntent(text);
-   if(target){
+   if(target&&!page){
     const name=target.name==='web browser'?'browser':target.name;
     this.emit({type:'work-start',tool:'launch_app',detail:name});
     const result=await launchGui({tool:'launch_app',app:name},ac.signal);
@@ -112,19 +115,20 @@ export class EmbeddedPowers {
 
       const pin=this.selection;
       const inbox = this.a2aInbox.splice(0, this.a2aInbox.length);
-      const guiOpen = process.platform === 'darwin' && /^\s*(?:(?:please\s+)?(?:open(?:\s+up)?|launch|pull\s+up|show\s+me))\s+/i.test(text);
+      const guiOpen = process.platform === 'darwin' && !page && /^\s*(?:(?:please\s+)?(?:open(?:\s+up)?|launch|pull\s+up|show\s+me))\s+/i.test(text);
       const macGuiGuidance = guiOpen
         ? 'For this macOS GUI open request, use the computer tool with action launch-app and the requested app name or .app path. This specific instruction overrides general advice to use launch_terminal_app for apps. Do not use launch_terminal_app; that opens Terminal and is for terminal programs only.'
         : '';
-      const routedText = `${inbox.length ? `${requestText}\n\nVerified A2A worker context:\n${JSON.stringify(inbox).slice(0, 12000)}` : requestText}${macGuiGuidance}`;
+      const dispatchGuidance = macGuiGuidance;
+      const routedText = `${inbox.length ? `${requestText}\n\nVerified A2A worker context:\n${JSON.stringify(inbox).slice(0, 12000)}` : requestText}${dispatchGuidance ? `\n\n${dispatchGuidance}` : ''}`;
       const runMessages = this.messages ? [...this.messages] : undefined;
-      if (guiOpen && runMessages?.[0]?.role === 'system') {
-        runMessages[0] = { ...runMessages[0], content: `${runMessages[0].content || ''}\n\n${macGuiGuidance}` };
+      if (dispatchGuidance && runMessages?.[0]?.role === 'system') {
+        runMessages[0] = { ...runMessages[0], content: `${runMessages[0].content || ''}\n\n${dispatchGuidance}` };
       }
       const answer = await run(routedText, {
         ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
         messages: runMessages,
-        context: guiOpen && !runMessages ? macGuiGuidance : '',
+        context: dispatchGuidance,
         signal: ac.signal,
         onConversation: conversation => { this.messages = conversation; },
         onToken: token => {

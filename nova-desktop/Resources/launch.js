@@ -29,7 +29,7 @@ const APPS=Object.freeze({
  photos:{name:'Photos',form:28,kind:'native'}
 });
 export function isTaskRequest(text){
- return /^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(String(text??''));
+ return urlOpenIntent(text)!==null||/^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(String(text??''));
 }
 export function launchIntent(text){
  const s=String(text??'').trim().toLowerCase().replace(/^(?:hey )?(?:powers|nova)[, ]+/,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'');

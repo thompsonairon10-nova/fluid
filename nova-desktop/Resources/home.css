@@ -15,6 +15,10 @@ body{overflow:hidden}
 .composer button{font:inherit;font-weight:700;color:#080808;background:#f0f0f0;border:0;min-width:70px;min-height:46px;padding:0 17px;border-radius:24px;cursor:pointer;flex-shrink:0}
 .composer button:disabled{opacity:.38;cursor:default}
 .composer button:focus-visible,.composer textarea:focus-visible{outline:2px solid #90e3dc;outline-offset:1px}
+.messages-toggle{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));z-index:12;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #393939;border-radius:50%;background:#111;color:#c9d1d3;box-shadow:0 5px 20px #000a;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease}
+.messages-toggle:hover,.messages-toggle[aria-expanded="true"]{background:#1b2527;border-color:#52696d;color:#a8e4de}
+.messages-toggle:focus-visible{outline:2px solid #90e3dc;outline-offset:2px}
+.messages-toggle svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .fallback{width:min(55vw,44dvh,360px);aspect-ratio:1;border-radius:41% 59% 61% 39% / 42% 58% 42% 58%;background:radial-gradient(ellipse at 28% 22%,#e8f9ffaa 0 2%,#487d9755 16%,#1a303b22 50%,#99d5e5bb 73%,#36545c55 82%,#0000 90%);box-shadow:inset 0 0 14px #dff8fd77,inset 9px -7px 18px #243b4b77;animation:liquid 6s ease-in-out infinite alternate}
 .fallback[data-shape="1"]{border-radius:50%}.fallback[data-shape="3"]{border-radius:30% 42% 22% 28%;transform:scaleY(1.25)}
 @keyframes liquid{to{border-radius:55% 45% 36% 64% / 54% 37% 63% 46%;transform:rotate(12deg)}}
