@@ -9,6 +9,8 @@
 package com.nova.ui;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.AttributionSource;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -47,7 +49,7 @@ public final class NovaUiDisplayMain {
             System.out.println("{\"ok\":false,\"code\":\"invalid_size\"}");
             System.exit(2);
         }
-        Context context = systemContext();
+        Context context = shellContext();
         DisplayManager displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
         ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
         VirtualDisplay display;
@@ -96,11 +98,36 @@ public final class NovaUiDisplayMain {
         try { return Integer.parseInt(args[index]); } catch (NumberFormatException e) { return fallback; }
     }
 
-    private static Context systemContext() throws Exception {
+    /**
+     * DisplayManager validates the caller package against the shell UID. A raw system
+     * context reports "android" and can therefore fail before createVirtualDisplay
+     * emits anything. Mika's ShellContext applies the same identity at the Context
+     * boundary; this task-scoped helper mirrors that compatible part without bringing
+     * Mika's persistent shell service into Nova.
+     */
+    private static Context shellContext() throws Exception {
         Class<?> threadClass = Class.forName("android.app.ActivityThread");
         Method systemMain = threadClass.getMethod("systemMain");
         Object thread = systemMain.invoke(null);
         Method getSystemContext = threadClass.getMethod("getSystemContext");
-        return (Context) getSystemContext.invoke(thread);
+        return new ShellContext((Context) getSystemContext.invoke(thread));
+    }
+
+    private static final class ShellContext extends ContextWrapper {
+        private static final int SHELL_UID = 2000;
+        private static final String SHELL_PACKAGE = "com.android.shell";
+
+        ShellContext(Context base) { super(base); }
+
+        @Override public String getPackageName() { return SHELL_PACKAGE; }
+        @Override public String getOpPackageName() { return SHELL_PACKAGE; }
+        @Override public Context getApplicationContext() { return this; }
+
+        @Override public AttributionSource getAttributionSource() {
+            if (Build.VERSION.SDK_INT >= 31) {
+                return new AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build();
+            }
+            return super.getAttributionSource();
+        }
     }
 }

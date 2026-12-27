@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -52,6 +52,13 @@ test('CLI-Hub mermaid and live2d execute meaningful operations and write artifac
   assert.equal(existsSync(project), true);
   assert.match(readFileSync(project, 'utf8'), /flowchart|A --> B|code/);
 
+  if (process.platform === 'darwin') {
+    const trustBundle = join(HOME, '.nova-cli', 'interaction', 'certificates', 'macos-system-roots.pem');
+    assert.equal(existsSync(trustBundle), true, 'CLI-Hub should use the macOS trusted roots when Python has no CA file');
+    assert.equal(statSync(trustBundle).mode & 0o077, 0);
+    assert.equal(statSync(join(HOME, '.nova-cli', 'interaction', 'certificates')).mode & 0o077, 0);
+  }
+
   const liveDir = join(dir, 'live2d');
   mkdirSync(liveDir, { recursive: true });
   const init = hub.runCliHubHarness('live2d', ['--json', 'init', 'phase3char', '-d', liveDir], { cwd: liveDir });
@@ -63,14 +70,15 @@ test('CLI-Hub mermaid and live2d execute meaningful operations and write artifac
   assert.match(inspect.stdout, /phase3char/);
 });
 
-test('IntelWatch is inventoried and reports the upstream package blocker', () => {
+test('IntelWatch reports the actual missing runner or package blocker', () => {
   const help = hub.runCliHubHarness('intelwatch', ['--help']);
   assert.equal(help.ok, true, help.error || help.stderr);
   const probe = hub.runCliHubHarness('intelwatch', ['profile']);
   const inventory = engine.inventoryCapabilities();
   assert.ok(inventory.cliHub.harnesses.some(h => h.name === 'intelwatch'));
   assert.equal(probe.ok, false);
-  assert.ok(probe.unsupported === true || /package|intelwatch|npx|MODULE_NOT_FOUND/i.test(`${probe.error} ${probe.stderr} ${probe.stdout}`));
+  assert.equal(probe.unsupported, true);
+  assert.match(probe.error, /npx|package/i);
 });
 
 test('unfamiliar jq task is acquired automatically, executed, registered, and reused', async () => {
@@ -251,12 +259,19 @@ test('Mika gap and connection protection reports stay explicit and read-only', (
   assert.equal(gap.ok, true);
   assert.equal(gap.integrated, true);
   assert.equal(gap.evaluationOnly, false);
+  assert.equal(gap.presenceIsSourceOnly, true);
+  assert.match(gap.runtimeEvidence.note, /does not mean.*started successfully/);
   assert.equal(gap.present.nativeUiHarness, true);
-  assert.equal(gap.present.backgroundVirtualDisplays, true);
+  assert.equal(gap.present.backgroundVirtualDisplays, false);
+  assert.equal(gap.implementedInSource.backgroundVirtualDisplays, true);
   assert.ok(gap.androidLimits.some(item => /MediaProjection/.test(item)));
   assert.ok(gap.notImported.some(item => /pairing/i.test(item)));
   const report = phase3.connectionProtectionReport();
   assert.equal(report.ok, true);
   assert.equal(report.build332, '975b5f4');
   assert.ok(report.notes.some(note => /not evidence of reconnection/.test(note)));
+  const priorRoot = process.env.NOVA_POWERS_ROOT;
+  delete process.env.NOVA_POWERS_ROOT;
+  assert.equal(phase3.mikaCapabilityGap().integrated, true);
+  if (priorRoot != null) process.env.NOVA_POWERS_ROOT = priorRoot;
 });

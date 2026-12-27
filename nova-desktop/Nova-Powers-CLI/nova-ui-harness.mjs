@@ -10,13 +10,14 @@
  * Mika agent runtime are not imported. Display helpers are task-scoped
  * authorized ADB shell processes owned by the existing interaction worker.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, copyFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, renameSync, copyFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { resolveAdb } from './nova-adb-path.mjs';
+import { getSkill, safeSkillName, upsertSkill } from './nova-skill-registry.mjs';
 
 export const UI_HARNESS_ACTIONS = Object.freeze([
   'ui-status', 'ui-compat', 'ui-display', 'ui-display-release', 'ui-launch',
@@ -47,6 +48,7 @@ const session = {
   control: { state: 'automatic', version: 0, reason: null },
   lastSnapshot: null,
   lastPreview: null,
+  displayEvidence: null,
   device: null,
 };
 
@@ -60,7 +62,8 @@ function workDir() {
 
 function harnessDir() {
   const dir = join(workDir(), 'ui-harness');
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try { chmodSync(dir, 0o700); } catch {}
   return dir;
 }
 
@@ -69,9 +72,11 @@ function sha256(text) {
 }
 
 function atomicWrite(path, value) {
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  try { chmodSync(dirname(path), 0o700); } catch {}
   const tmp = `${path}.tmp`;
-  writeFileSync(tmp, typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n');
+  writeFileSync(tmp, typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  try { chmodSync(tmp, 0o600); } catch {}
   renameSync(tmp, path);
 }
 
@@ -552,7 +557,14 @@ export function checkDeviceCompat(input = {}) {
 
 function skillsPath() { return join(harnessDir(), 'ui-skills.json'); }
 function routesPath() { return join(harnessDir(), 'ui-routes.json'); }
-function checkpointPath(id) { return join(harnessDir(), 'checkpoints', `${id}.json`); }
+function safeCheckpointId(id) {
+  const value = String(id || '');
+  return /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : null;
+}
+function checkpointPath(id) {
+  const safeId = safeCheckpointId(id);
+  return safeId ? join(harnessDir(), 'checkpoints', `${safeId}.json`) : null;
+}
 function replayPath() { return join(harnessDir(), 'replay-log.json'); }
 
 export function loadUiSkills() {
@@ -610,6 +622,99 @@ export function rememberRoute(route) {
   store.routes = [next, ...store.routes.filter(item => item.id !== id)].slice(0, 40);
   atomicWrite(routesPath(), store);
   return next;
+}
+
+function learnedUiLabel(value) {
+  return String(value || '').normalize('NFKC')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[private]')
+    .replace(/\+?\d[\d\s().-]{5,}\d/g, '[private]')
+    .replace(/\b\d{4,}\b/g, '[private]')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ').trim().slice(0, 100);
+}
+
+function acquireVerifiedUiSkill({ action, target, before, effect, request }) {
+  const observedChange = effect?.kind === 'done' || (effect?.kind === 'small_change' && effect.diff?.none === false);
+  if (request.learnUiSkill === false || !observedChange || !target || target.secret ||
+      action === 'type' || action === 'text' || (before.elements || []).some(el => el.secret)) return null;
+  const label = learnedUiLabel(target.name);
+  if (!label || label === '[private]') return null;
+  const packageName = before.packageName || null;
+  const template = `${action} ${label}${packageName ? ` in ${packageName}` : ''}`.slice(0, 160);
+  const registryName = safeSkillName(template);
+  const existingLocal = loadUiSkills().skills[template];
+  const existingRegistry = getSkill(registryName);
+  if ((existingLocal?.status === 'active' && (existingLocal.outcomes || []).includes('verified')) || existingRegistry?.verified === true) {
+    return null;
+  }
+  const selector = {
+    role: target.role || null,
+    resourceId: target.resourceId || null,
+    name: label,
+    index: target.index ?? null,
+    bounds: target.bounds || null,
+  };
+  const route = rememberRoute({
+    template,
+    packages: packageName ? [packageName] : [],
+    steps: [{ tool: action, target: selector, before: { packageName, texts: [label] } }],
+  });
+  const skill = saveUiSkill({
+    name: template,
+    packageName,
+    markdown: `Replay this trial ${action} action on the uniquely matched “${label}” control. Re-read the screen and confirm its app and screen anchors before acting. Never reuse typed text or private field values.`,
+    routeId: route.id,
+    status: 'trial',
+    learnedFrom: 'verified-ui-action',
+  });
+  if (!skill.ok) return null;
+  const shared = upsertSkill({
+      name: registryName,
+      description: `Trial UI route: ${template}`,
+      intents: [action, label, packageName].filter(Boolean),
+      permissions: ['adb-ui-interaction'],
+      platforms: ['android'],
+      inputSchema: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'] },
+      outputSchema: { type: 'object', properties: { state: { type: 'string' }, routeId: { type: 'string' } } },
+      implementation: { kind: 'ui-route', routeId: route.id, summary: skill.skill.markdown },
+      tests: [],
+      limitations: ['Requires the existing owner-authorized ADB connection and a fresh matching screen.'],
+      recovery: 'Re-read the screen, verify package and anchors, then pause for owner takeover if the state diverged.',
+      provenance: { source: 'nova-ui-harness', routeId: route.id },
+      verified: false,
+      active: false,
+    });
+  return {
+    name: skill.skill.name,
+    routeId: route.id,
+    status: skill.skill.status,
+    registryRegistered: shared.ok === true,
+    verified: false,
+    registryError: shared.ok ? null : shared.error,
+  };
+}
+
+function verifyLearnedUiSkill(route, events) {
+  const local = loadUiSkills();
+  const candidate = Object.values(local.skills).find(skill => skill.routeId === route.id);
+  if (!candidate) return null;
+  recordUiSkillOutcome(candidate.name, 'verified');
+  const name = safeSkillName(candidate.name);
+  const registered = getSkill(name);
+  if (!registered || registered.implementation?.routeId !== route.id) return { name: candidate.name, active: true, registryPromoted: false };
+  const result = upsertSkill({
+    ...registered,
+    active: true,
+    verified: true,
+    lastVerifiedAt: new Date().toISOString(),
+    tests: [...(registered.tests || []), {
+      name: 'saved UI route replay',
+      state: 'passed',
+      steps: events.length,
+      at: new Date().toISOString(),
+    }].slice(-20),
+  });
+  return { name: candidate.name, active: result.ok, registryPromoted: result.ok, registryError: result.ok ? null : result.error };
 }
 
 function bigrams(text) {
@@ -680,7 +785,9 @@ export function replayRoute(route, snapshots, options = {}) {
 }
 
 export function saveCheckpoint(record) {
-  const id = record.id || sha256(`${record.goal || ''}|${Date.now()}`).slice(0, 12);
+  const requestedId = record.id == null || record.id === '' ? null : safeCheckpointId(record.id);
+  if (record.id != null && record.id !== '' && !requestedId) return { ok: false, error: 'Checkpoint id must use 1–80 letters, numbers, underscores, or hyphens.' };
+  const id = requestedId || sha256(`${record.goal || ''}|${Date.now()}`).slice(0, 12);
   const stored = {
     id,
     goal: record.goal || '',
@@ -697,7 +804,9 @@ export function saveCheckpoint(record) {
 }
 
 export function loadCheckpoint(id) {
-  const stored = readJson(checkpointPath(id), null);
+  const path = checkpointPath(id);
+  if (!path) return { ok: false, error: 'Invalid checkpoint id.' };
+  const stored = readJson(path, null);
   if (!stored) return { ok: false, error: 'Checkpoint not found.' };
   return { ok: true, checkpoint: stored };
 }
@@ -710,10 +819,10 @@ export function resumeCheckpoint(id, currentSnapshot) {
     return { ok: false, error: 'Resume requires a fresh screen read.', checkpoint };
   }
   const anchors = { packageName: checkpoint.packageName, texts: anchorTexts(checkpoint.snapshot).slice(0, 3) };
-  if (!anchorsMatch(currentSnapshot, anchors) && checkpoint.packageName && currentSnapshot.packageName !== checkpoint.packageName) {
+  if (!anchorsMatch(currentSnapshot, anchors)) {
     return {
       ok: false,
-      error: 'Current screen does not match the checkpoint anchors. Re-read and recover before continuing.',
+      error: 'Current screen does not match the checkpoint app and screen anchors. Re-read and recover before continuing.',
       checkpoint,
       currentApp: currentSnapshot.packageName,
     };
@@ -923,10 +1032,10 @@ export function ensureHelpers() {
   const displaySrc = join(HELPER_DIR, 'NovaUiDisplayMain.java');
   const inspectSrc = join(HELPER_DIR, 'NovaUiInspectMain.java');
   const outDir = join(harnessDir(), 'helpers');
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  try { chmodSync(outDir, 0o700); } catch {}
   const displayJar = join(outDir, 'nova-ui-display.jar');
   const inspectJar = join(outDir, 'nova-ui-inspect.jar');
-  if (existsSync(displayJar) && existsSync(inspectJar)) return { ok: true, displayJar, inspectJar, reused: true };
   const home = realHome();
   const androidJar = [
     process.env.ANDROID_JAR,
@@ -944,65 +1053,101 @@ export function ensureHelpers() {
     'd8',
   ].find(bin => bin === 'd8' || (typeof bin === 'string' && existsSync(bin)));
   if (!androidJar) return { ok: false, error: 'android.jar is required to compile the UI harness helpers.' };
+  const androidStat = statSync(androidJar);
+  const fingerprint = sha256([
+    readFileSync(displaySrc, 'utf8'),
+    readFileSync(inspectSrc, 'utf8'),
+    androidJar,
+    androidStat.size,
+    androidStat.mtimeMs,
+  ].join('\0'));
+  const metadataPath = join(outDir, 'helpers.json');
+  const metadata = readJson(metadataPath, null);
+  if (existsSync(displayJar) && existsSync(inspectJar) && metadata?.fingerprint === fingerprint) {
+    return { ok: true, displayJar, inspectJar, reused: true, fingerprint };
+  }
   const classes = join(outDir, 'classes');
   mkdirSync(classes, { recursive: true });
   const javaHome = process.env.JAVA_HOME || join(realHome(), 'workspace', 'nova-apk', 'toolchain', 'jdk17');
   const helperEnv = { ...process.env, JAVA_HOME: javaHome, PATH: `${join(javaHome, 'bin')}:${process.env.PATH || ''}` };
   const compiled = spawnSync(javac, ['-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', androidJar, '-d', classes, displaySrc, inspectSrc], { encoding: 'utf8', timeout: 30000, env: helperEnv });
-  if (compiled.status !== 0) return { ok: false, error: compiled.stderr || compiled.stdout || 'helper javac failed' };
+  if (compiled.status !== 0) return { ok: false, error: compiled.error?.message || compiled.stderr || compiled.stdout || 'helper javac failed' };
   const packedDisplay = spawnSync(d8, ['--lib', androidJar, '--output', outDir, join(classes, 'com', 'nova', 'ui', 'NovaUiDisplayMain.class')], {
     encoding: 'utf8', timeout: 30000, env: helperEnv,
   });
-  if (packedDisplay.status !== 0) return { ok: false, error: packedDisplay.stderr || packedDisplay.stdout || 'd8 display helper failed' };
+  if (packedDisplay.status !== 0) return { ok: false, error: packedDisplay.error?.message || packedDisplay.stderr || packedDisplay.stdout || 'd8 display helper failed' };
   if (existsSync(join(outDir, 'classes.dex'))) renameSync(join(outDir, 'classes.dex'), displayJar);
   const packedInspect = spawnSync(d8, ['--lib', androidJar, '--output', outDir, join(classes, 'com', 'nova', 'ui', 'NovaUiInspectMain.class')], {
     encoding: 'utf8', timeout: 30000, env: helperEnv,
   });
-  if (packedInspect.status !== 0) return { ok: false, error: packedInspect.stderr || packedInspect.stdout || 'd8 inspect helper failed' };
+  if (packedInspect.status !== 0) return { ok: false, error: packedInspect.error?.message || packedInspect.stderr || packedInspect.stdout || 'd8 inspect helper failed' };
   if (existsSync(join(outDir, 'classes.dex'))) renameSync(join(outDir, 'classes.dex'), inspectJar);
-  return { ok: existsSync(displayJar) && existsSync(inspectJar), displayJar, inspectJar, reused: false };
+  const ok = existsSync(displayJar) && existsSync(inspectJar);
+  if (ok) atomicWrite(metadataPath, { fingerprint, androidJar, compiledAt: new Date().toISOString() });
+  return { ok, displayJar, inspectJar, reused: false, fingerprint };
 }
 
-function waitForLine(stream, pattern, timeoutMs) {
+function waitForLine(child, pattern, timeoutMs) {
   return new Promise((resolve, reject) => {
     let buf = '';
-    const timer = setTimeout(() => reject(new Error('display helper timed out')), timeoutMs);
+    let stderr = '';
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.stdout.off('data', onData);
+      child.stderr.off('data', onErrorOutput);
+      child.off('error', onError);
+      child.off('close', onClose);
+    };
+    const finish = (fn, value) => { cleanup(); fn(value); };
+    const timer = setTimeout(() => finish(reject, new Error(`display helper timed out${stderr.trim() ? `: ${stderr.trim().slice(-1200)}` : ''}`)), timeoutMs);
     const onData = (chunk) => {
       buf += chunk.toString('utf8');
-      if (pattern.test(buf)) {
-        clearTimeout(timer);
-        stream.off('data', onData);
-        resolve(buf);
-      }
+      if (pattern.test(buf)) finish(resolve, buf);
     };
-    stream.on('data', onData);
+    const onErrorOutput = (chunk) => { stderr += chunk.toString('utf8'); };
+    const onError = (error) => finish(reject, error);
+    const onClose = (code, signal) => finish(reject, new Error(`display helper exited before creating a display (code ${code ?? 'unknown'}${signal ? `, ${signal}` : ''})${stderr.trim() ? `: ${stderr.trim().slice(-1200)}` : ''}`));
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onErrorOutput);
+    child.once('error', onError);
+    child.once('close', onClose);
   });
 }
 
 export async function createBackgroundDisplay(request = {}, opts = {}) {
   const device = deviceAdapter(request, opts);
+  const record = result => {
+    session.displayEvidence = {
+      state: result?.ok === true ? 'available' : 'blocked',
+      checkedAt: new Date().toISOString(),
+      displayId: result?.displayId ?? null,
+      blocker: result?.blocker || null,
+      error: result?.error || null,
+    };
+    return result;
+  };
   if (opts.device?.createDisplay) {
     const created = await opts.device.createDisplay(request);
-    session.display = created;
-    return created;
+    session.display = created?.ok === true ? created : null;
+    return record(created);
   }
   if (!device.serial && !opts.device) {
-    return { ok: false, blocker: 'device_offline', error: 'No authorized ADB device is connected. Pairing and reconnect were not attempted.' };
+    return record({ ok: false, blocker: 'device_offline', error: 'No authorized ADB device is connected. Pairing and reconnect were not attempted.' });
   }
   const helpers = ensureHelpers();
-  if (!helpers.ok) return helpers;
+  if (!helpers.ok) return record(helpers);
   const props = device.props ? await device.props() : { width: 1080, height: 1920, density: 320, sdk: 34 };
   const compat = checkDeviceCompat({ ...props, targetSdk: 28 });
-  if (!compat.canVirtualDisplay) return { ok: false, error: compat.restrictions[0], compat };
+  if (!compat.canVirtualDisplay) return record({ ok: false, error: compat.restrictions[0], compat });
   const remote = '/data/local/tmp/nova-ui-display.jar';
   const prefix = device.serial ? ['-s', device.serial] : [];
   const pushed = adb([...prefix, 'push', helpers.displayJar, remote], 20000);
-  if (!pushed.ok) return { ok: false, error: pushed.stderr || 'display helper push failed' };
+  if (!pushed.ok) return record({ ok: false, error: pushed.stderr || 'display helper push failed' });
   const child = spawn(adbBin(), [...prefix, 'shell', `CLASSPATH=${remote}`, 'app_process', '/system/bin', 'com.nova.ui.NovaUiDisplayMain', String(props.width || 1080), String(props.height || 1920), String(props.density || 320)], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   try {
-    const output = await waitForLine(child.stdout, /DISPLAY_ID=\d+/, 12000);
+    const output = await waitForLine(child, /DISPLAY_ID=\d+/, 12000);
     const displayId = Number((output.match(/DISPLAY_ID=(\d+)/) || [])[1]);
     const trusted = /TRUSTED=true/.test(output);
     session.holder = child;
@@ -1017,10 +1162,10 @@ export async function createBackgroundDisplay(request = {}, opts = {}) {
       taskScoped: true,
       daemon: false,
     };
-    return session.display;
+    return record(session.display);
   } catch (error) {
     child.kill();
-    return { ok: false, error: String(error.message || error) };
+    return record({ ok: false, error: String(error.message || error) });
   }
 }
 
@@ -1030,6 +1175,14 @@ export function releaseBackgroundDisplay() {
     try { session.holder.kill(); } catch {}
   }
   const released = session.display;
+  if (released?.ok === true) {
+    session.displayEvidence = {
+      ...(session.displayEvidence || {}),
+      state: 'released',
+      releasedAt: new Date().toISOString(),
+      displayId: released.displayId ?? null,
+    };
+  }
   session.holder = null;
   session.display = null;
   return { ok: true, released };
@@ -1119,6 +1272,9 @@ export async function executeUiAction(request = {}, opts = {}) {
   const effect = classifyEffect(before, after, { verified, changed: acted?.ok });
   session.lastSnapshot = after;
   const preview = request.preview === false ? null : await capturePreview(request, opts);
+  const learnedSkill = acted?.ok === true && (effect?.kind === 'done' || (effect?.kind === 'small_change' && effect.diff?.none === false))
+    ? acquireVerifiedUiSkill({ action, target, before, effect, request })
+    : null;
   return {
     ok: acted?.ok !== false && effect?.kind !== 'no_effect',
     action,
@@ -1127,6 +1283,7 @@ export async function executeUiAction(request = {}, opts = {}) {
     diagnosis: diagnoseScreen(after),
     snapshot: after,
     preview,
+    learnedSkill,
     evidence: acted,
   };
 }
@@ -1161,7 +1318,8 @@ export async function capturePreview(request = {}, opts = {}) {
   }
   const shot = device.screencap(displayId);
   if (!shot.ok) return { ok: false, error: 'preview capture failed', stderr: shot.stderr };
-  writeFileSync(path, shot.png);
+  writeFileSync(path, shot.png, { mode: 0o600 });
+  try { chmodSync(path, 0o600); } catch {}
   const meta = {
     ok: true,
     path,
@@ -1214,6 +1372,15 @@ export function uiHarnessStatus() {
       uiFailureRecovery: true,
       applicationSpecificLearnedSkills: true,
     },
+    runtimeEvidence: {
+      backgroundDisplay: session.display
+        ? { state: 'running', displayId: session.display.displayId, checkedAt: session.displayEvidence?.checkedAt || null }
+        : session.displayEvidence || { state: 'not_verified', checkedAt: null, error: null },
+      backgroundInteraction: session.display
+        ? { state: 'running', displayId: session.display.displayId }
+        : { state: session.displayEvidence?.state === 'blocked' ? 'blocked' : 'not_verified', blocker: session.displayEvidence?.error || null },
+      note: 'Capability flags describe implemented code paths. Runtime evidence reports whether this device has actually started the background display.',
+    },
     reused: {
       adbPath: true,
       uiautomatorDump: true,
@@ -1242,7 +1409,6 @@ export async function runUiHarness(request = {}, opts = {}) {
     if (action === 'ui-compat' || action === 'compat') {
       if (request.sdk || request.manufacturer) return checkDeviceCompat(request);
       const device = deviceAdapter(request, opts);
-      if (opts.device?.props) return checkDeviceCompat({ ...(await opts.device.props()), targetSdk: 28 });
       if (!device.serial) return { ...checkDeviceCompat({ targetSdk: 28 }), blocker: 'device_offline', error: 'No authorized ADB device is connected. Compatibility flags are computed from supplied or default values.' };
       return checkDeviceCompat({ ...(await device.props()), targetSdk: 28 });
     }
@@ -1275,12 +1441,50 @@ export async function runUiHarness(request = {}, opts = {}) {
     if (action === 'ui-replay' || action === 'replay') {
       const route = request.route || matchRoute(request.objective || request.goal || '', request.packageName);
       if (!route) return { ok: false, error: 'No matching UI route is stored.' };
-      const snapshots = request.snapshots || [];
-      if (!snapshots.length) {
-        const perceived = await perceiveScreen(request, opts);
-        if (perceived.ok) snapshots.push(perceived.snapshot);
+      if (request.execute === false) {
+        const snapshots = request.snapshots || [];
+        if (!snapshots.length) {
+          const perceived = await perceiveScreen(request, opts);
+          if (perceived.ok) snapshots.push(perceived.snapshot);
+        }
+        return replayRoute(route, snapshots, { ...request, execute: false });
       }
-      return replayRoute(route, snapshots, request);
+
+      const events = [];
+      for (let i = 0; i < (route.steps || []).length; i++) {
+        const step = route.steps[i];
+        const perceived = await perceiveScreen(request, opts);
+        if (!perceived.ok) {
+          appendReplay({ routeId: route.id, step: i + 1, matched: false, detail: perceived.error || 'screen read failed' });
+          return { ok: false, executed: true, done: i, error: perceived.error || 'Screen read failed during replay.', events };
+        }
+        const snapshot = perceived.snapshot;
+        if (step.before?.packageName && snapshot.packageName !== step.before.packageName) {
+          appendReplay({ routeId: route.id, step: i + 1, matched: false, detail: 'foreground app mismatch' });
+          return { ok: false, executed: true, done: i, error: `Replay stopped: expected ${step.before.packageName}, saw ${snapshot.packageName || 'no package'}.`, events };
+        }
+        if (!anchorsMatch(snapshot, step.before)) {
+          appendReplay({ routeId: route.id, step: i + 1, matched: false, detail: 'anchors mismatch' });
+          return { ok: false, executed: true, done: i, error: 'Replay stopped because the current screen no longer matches the saved anchors.', events };
+        }
+        const result = await executeUiAction({
+          ...request,
+          action: 'ui-act',
+          uiAction: step.tool,
+          selector: step.target || undefined,
+          reuseSnapshot: true,
+          preview: false,
+        }, opts);
+        if (!result.ok) {
+          appendReplay({ routeId: route.id, step: i + 1, matched: false, detail: result.error || result.effect?.kind || 'action failed' });
+          return { ok: false, executed: true, done: i, error: result.error || `Replay action ${step.tool} did not verify.`, events };
+        }
+        const event = { step: i + 1, tool: step.tool, target: result.target?.ref || null, effect: result.effect?.kind || null };
+        events.push(event);
+        appendReplay({ routeId: route.id, step: i + 1, matched: true, detail: step.tool, effect: result.effect?.kind || null });
+      }
+      const learnedSkill = verifyLearnedUiSkill(route, events);
+      return { ok: true, executed: true, done: events.length, events, learnedSkill };
     }
     if (action === 'ui-checkpoint' || action === 'checkpoint') {
       const perceived = request.snapshot ? { snapshot: request.snapshot } : await perceiveScreen(request, opts);
@@ -1310,6 +1514,7 @@ export function resetUiHarnessSession() {
   session.control = { state: 'automatic', version: 0, reason: null };
   session.lastSnapshot = null;
   session.lastPreview = null;
+  session.displayEvidence = null;
   session.device = null;
 }
 

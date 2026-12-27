@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,6 +15,7 @@ process.env.NOVA_INTERACTION_REGISTRY = join(HOME, '.nova-cli', 'interaction-reg
 
 const harness = await import('../nova-ui-harness.mjs');
 const engine = await import('../nova-interaction.mjs');
+const skillRegistry = await import('../nova-skill-registry.mjs');
 
 test.after(() => {
   harness.resetUiHarnessSession();
@@ -193,6 +194,139 @@ test('fake device exercises display, launch, perceive, act, verify, preview, tak
   assert.equal(handed.rereadRequired, true);
 });
 
+test('checkpoint resume rejects a different screen inside the same app', () => {
+  const original = harness.parseUiDump(SETTINGS_XML);
+  const checkpoint = harness.saveCheckpoint({ goal: 'open display settings', snapshot: original, remaining: ['tap Display'] });
+  const differentScreen = harness.parseUiDump(SETTINGS_XML.replace('text="Network"', 'text="Other screen"').replace('text="Display"', 'text="Other control"'));
+  const resumed = harness.resumeCheckpoint(checkpoint.checkpoint.id, differentScreen);
+  assert.equal(resumed.ok, false);
+  assert.match(resumed.error, /screen anchors/);
+});
+
+test('UI checkpoint files and their parent directory are private', () => {
+  const snapshot = harness.parseUiDump(SETTINGS_XML);
+  const checkpoint = harness.saveCheckpoint({ goal: 'open display settings', snapshot, remaining: [] });
+  const dir = join(HOME, '.nova-cli', 'interaction', 'ui-harness');
+  const path = join(dir, 'checkpoints', `${checkpoint.checkpoint.id}.json`);
+  assert.equal(statSync(path).mode & 0o077, 0);
+  assert.equal(statSync(dir).mode & 0o077, 0);
+});
+
+test('checkpoint identifiers cannot escape the private harness folder', () => {
+  const rejected = harness.saveCheckpoint({ id: '../../escaped', goal: 'do not write outside' });
+  assert.equal(rejected.ok, false);
+  assert.equal(harness.loadCheckpoint('../../escaped').ok, false);
+});
+
+test('verified UI actions create reusable skills without recording task or typed secrets', async () => {
+  harness.resetUiHarnessSession();
+  const device = fakeDevice();
+  const learned = await harness.runUiHarness({
+    action: 'ui-act', uiAction: 'tap', target: 'Display',
+    objective: 'open settings, code 123456, private.user@example.com', preview: false,
+  }, { device });
+  assert.equal(learned.learnedSkill?.status, 'trial');
+  assert.equal(learned.learnedSkill?.registryRegistered, true, learned.learnedSkill?.registryError);
+  assert.equal(learned.learnedSkill?.verified, false);
+  assert.ok(harness.matchUiSkill('tap Display in com.android.settings', 'com.android.settings').matches.length > 0);
+  assert.equal(skillRegistry.getSkill('tap-display-in-com.android.settings')?.verified, false);
+  assert.equal(skillRegistry.getSkill('tap-display-in-com.android.settings')?.active, false);
+  const typed = await harness.runUiHarness({ action: 'ui-act', uiAction: 'type', target: 'Search', value: 'do not save this 987654' }, { device });
+  assert.equal(typed.learnedSkill, null);
+  const route = harness.matchRoute('tap Display in com.android.settings', 'com.android.settings');
+  const replayed = await engine.runInteraction({ action: 'ui-replay', route }, { device: fakeDevice() });
+  assert.equal(replayed.ok, true, replayed.error);
+  assert.equal(replayed.learnedSkill?.registryPromoted, true);
+  assert.equal(skillRegistry.getSkill('tap-display-in-com.android.settings')?.verified, true);
+  assert.equal(skillRegistry.getSkill('tap-display-in-com.android.settings')?.active, true);
+  const stored = readFileSync(join(HOME, '.nova-cli', 'interaction', 'ui-harness', 'ui-skills.json'), 'utf8');
+  assert.doesNotMatch(stored, /123456|987654|private\.user@example\.com|do not save this/);
+});
+
+test('automatic UI learning preserves an existing verified registry skill', async () => {
+  harness.resetUiHarnessSession();
+  const existing = skillRegistry.upsertSkill({
+    name: 'tap-display-in-com.android.settings',
+    description: 'Owner-reviewed display route',
+    implementation: { kind: 'ui-route', routeId: 'owner-reviewed-route' },
+    verified: true,
+    active: true,
+    permissions: ['adb-ui-interaction'],
+  });
+  assert.equal(existing.ok, true);
+  const learned = await harness.runUiHarness({
+    action: 'ui-act', uiAction: 'tap', target: 'Display', preview: false,
+  }, { device: fakeDevice() });
+  assert.equal(learned.learnedSkill, null);
+  const preserved = skillRegistry.getSkill('tap-display-in-com.android.settings');
+  assert.equal(preserved.implementation.routeId, 'owner-reviewed-route');
+  assert.equal(preserved.verified, true);
+  assert.equal(preserved.active, true);
+});
+
+test('UI replay performs each saved action and verifies the result', async () => {
+  harness.resetUiHarnessSession();
+  const device = fakeDevice();
+  const before = await device.perceive();
+  const target = before.elements.find(el => el.name === 'Display');
+  const route = harness.rememberRoute({
+    template: 'open display settings',
+    packages: ['com.android.settings'],
+    steps: [{
+      tool: 'tap',
+      target: harness.makeSelector(before, target),
+      before: { packageName: 'com.android.settings', texts: harness.anchorTexts(before).slice(0, 3) },
+    }],
+  });
+  const replayed = await engine.runInteraction({ action: 'ui-replay', route }, { device });
+  assert.equal(replayed.ok, true, replayed.error);
+  assert.equal(replayed.executed, true);
+  assert.equal(replayed.done, 1);
+  assert.deepEqual(device.log.map(item => item.action), ['tap']);
+});
+
+test('UI actions share the single interaction worker', async () => {
+  harness.resetUiHarnessSession();
+  let entered;
+  let unblock;
+  const inside = new Promise(resolve => { entered = resolve; });
+  const hold = new Promise(resolve => { unblock = resolve; });
+  const device = {
+    serial: 'fake-device',
+    async perceive() {
+      entered();
+      await hold;
+      return harness.parseUiDump(SETTINGS_XML);
+    },
+  };
+  const active = engine.runInteraction({ action: 'ui-perceive' }, { device });
+  await inside;
+  const blocked = await engine.runInteraction({ action: 'ui-perceive' }, { device });
+  assert.equal(blocked.state, 'BLOCKED');
+  unblock();
+  const completed = await active;
+  assert.equal(completed.ok, true);
+});
+
+test('status separates display source presence from a live device result', async () => {
+  harness.resetUiHarnessSession();
+  const result = await engine.runInteraction({ action: 'ui-display' }, {
+    device: { serial: 'fake-device', async createDisplay() { return { ok: false, error: 'helper stopped before display creation' }; } },
+  });
+  assert.equal(result.ok, false);
+  const status = harness.uiHarnessStatus();
+  assert.equal(status.helpers.displaySource, true);
+  assert.equal(status.runtimeEvidence.backgroundDisplay.state, 'blocked');
+  assert.match(status.runtimeEvidence.backgroundDisplay.error, /helper stopped/);
+  const started = await engine.runInteraction({ action: 'ui-display' }, {
+    device: { serial: 'fake-device', async createDisplay() { return { ok: true, displayId: 42 }; } },
+  });
+  assert.equal(started.ok, true);
+  assert.equal(harness.uiHarnessStatus().runtimeEvidence.backgroundDisplay.state, 'running');
+  harness.releaseBackgroundDisplay();
+  assert.equal(harness.uiHarnessStatus().runtimeEvidence.backgroundDisplay.state, 'released');
+});
+
 test('interaction engine selects and runs the UI harness without a second worker', async () => {
   assert.equal(engine.selectMethod({ objective: 'open a background virtual display and tap Display' }).method, 'ui-harness');
   assert.equal(engine.selectMethod({ objective: 'tap the android screen' }).method, 'native-accessibility');
@@ -209,6 +343,8 @@ test('helpers compile against the Android platform jar', () => {
   assert.equal(compiled.ok, true, compiled.error);
   assert.equal(existsSync(compiled.displayJar), true);
   assert.equal(existsSync(compiled.inspectJar), true);
+  assert.match(readFileSync(join(HOME, '.nova-cli', 'interaction', 'ui-harness', 'helpers', 'helpers.json'), 'utf8'), /fingerprint/);
+  assert.equal(harness.ensureHelpers().reused, true);
 });
 
 test('Apache attribution files are present', () => {

@@ -20,6 +20,22 @@ const send = (msg) => {
   try { process.stdout.write(JSON.stringify(msg) + '\n'); } catch { }
 };
 
+// Background work uses the same event channel as foreground turns. Keeping this
+// bridge in the existing worker preserves the single worker and the current UI.
+globalThis.__novaDesktopBackgroundNarration = event => {
+  if (!event || typeof event !== 'object') return false;
+  send({ op: 'event', event });
+  return true;
+};
+
+function emitWorkerEvent(event) {
+  if (event?.type === 'narration' || event?.type === 'narration-update' || event?.background === true) {
+    return globalThis.__novaDesktopBackgroundNarration(event);
+  }
+  send({ op: 'event', event });
+  return true;
+}
+
 let client;
 globalThis.__novaDesktopStream = ({ channel, text }) => {
   if (!text) return;
@@ -27,7 +43,7 @@ globalThis.__novaDesktopStream = ({ channel, text }) => {
 };
 
 client = new EmbeddedPowers({
-  emit: event => send({ op: 'event', event }),
+  emit: emitWorkerEvent,
   opening: target => send({ op: 'opening', target }),
 });
 // A runtime/skill may publish an A2A message without knowing how the parent

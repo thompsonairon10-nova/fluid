@@ -15,6 +15,8 @@ test('approved renderer stays protected and the narration overlay speaks events'
 
 test('desktop worker forwards background narration events', () => {
   assert.match(worker, /__novaDesktopBackgroundNarration/);
+  assert.match(worker, /emitWorkerEvent/);
+  assert.match(worker, /event\?\.type === 'narration-update'/);
   assert.match(worker, /send\(\{ op: 'event', event \}\)/);
 });
 

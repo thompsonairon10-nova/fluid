@@ -2,7 +2,7 @@
  * Execute vendored CLI-Anything harnesses from the existing CLI-Hub cargo.
  * Uses PYTHONPATH to the cargo site-packages. Does not reinstall or change PATH.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +13,27 @@ const HARNESSES = Object.freeze({
   live2d: { kind: 'module', module: 'cli_anything.live2d' },
   intelwatch: { kind: 'click', module: 'cli_anything.intelwatch.intelwatch_cli' },
 });
+
+let macTrustBundlePath = null;
+
+function verifiedChildEnv(root) {
+  const env = { ...process.env, PYTHONPATH: join(root, 'site'), PYTHONDONTWRITEBYTECODE: '1' };
+  if (process.platform !== 'darwin' || env.SSL_CERT_FILE || env.SSL_CERT_DIR) return env;
+  if (!macTrustBundlePath || !existsSync(macTrustBundlePath)) {
+    const result = spawnSync('/usr/bin/security', [
+      'find-certificate', '-a', '-p', '/System/Library/Keychains/SystemRootCertificates.keychain',
+    ], { encoding: 'utf8', timeout: 8000, maxBuffer: 4_000_000 });
+    const certificates = String(result.stdout || '');
+    if (result.status !== 0 || !certificates.includes('BEGIN CERTIFICATE')) return env;
+    const dir = join(env.NOVA_LINK_HOME || join(homedir(), '.nova-cli'), 'interaction', 'certificates');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { chmodSync(dir, 0o700); } catch {}
+    macTrustBundlePath = join(dir, 'macos-system-roots.pem');
+    writeFileSync(macTrustBundlePath, certificates, { mode: 0o600 });
+  }
+  env.SSL_CERT_FILE = macTrustBundlePath;
+  return env;
+}
 
 const INTELWATCH_BOOT = [
   'import sys',
@@ -86,11 +107,22 @@ export function runCliHubHarness(name, argv = [], { cwd, timeoutMs = 20000 } = {
     timeout: timeoutMs,
     shell: false,
     cwd: cwd || process.cwd(),
-    env: { ...process.env, PYTHONPATH: join(root, 'site'), PYTHONDONTWRITEBYTECODE: '1' },
+    env: verifiedChildEnv(root),
   });
   const stdout = String(result.stdout || '').slice(0, 40000);
   const stderr = String(result.stderr || '').slice(0, 8000);
   const combined = `${stdout}\n${stderr}`;
+  if (harness === 'intelwatch' && /(?:'npx' command not found|npx[^\n]*(?:not found|not available)|command not found[^\n]*npx)/i.test(combined)) {
+    return {
+      ok: false,
+      harness,
+      status: result.status,
+      stdout,
+      stderr,
+      unsupported: true,
+      error: "IntelWatch cannot start because npx (Node's package runner) is not available on this host. No package install was attempted.",
+    };
+  }
   if (harness === 'intelwatch' && /ERR_MODULE_NOT_FOUND|Cannot find package/.test(combined)) {
     return {
       ok: false,

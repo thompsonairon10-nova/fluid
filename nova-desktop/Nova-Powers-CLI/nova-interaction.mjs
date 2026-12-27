@@ -283,7 +283,13 @@ export async function runInteraction(request = {}, opts = {}) {
   if (action === 'packet' || action === 'analyze') return analyzeAuthorizedPackets(request.target || request.url || request.host || objective, { authorized: request.authorized === true, signal: opts.signal, timeoutMs: request.timeoutMs });
   if (action === 'gap' || action === 'mika-gap') return mikaCapabilityGap();
   if (UI_HARNESS_ACTIONS.includes(action) || action.startsWith('ui-')) {
-    return runUiHarness({ ...request, action }, opts);
+    if (worker.active) return { ok: false, state: 'BLOCKED', error: 'Another interaction is already running on the single worker.' };
+    worker.active = objective || action;
+    try {
+      return await runUiHarness({ ...request, action }, opts);
+    } finally {
+      worker.active = null;
+    }
   }
   if (action === 'site-awaken' || action === 'site') {
     return request.url

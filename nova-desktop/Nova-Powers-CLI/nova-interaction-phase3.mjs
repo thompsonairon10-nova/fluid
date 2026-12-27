@@ -492,15 +492,29 @@ export function mikaCapabilityGap() {
   const phoneRoot = process.env.NOVA_PHONE_ROOT || join(homedir(), 'nova');
   const liveDisplay = existsSync(join(phoneRoot, 'project/src/com/nova/agent/NovaLiveDisplayService.kt'));
   const adb = existsSync(join(phoneRoot, 'project/src/com/nova/agent/NovaAdbUi.kt'));
-  const harnessSource = existsSync(join(process.env.NOVA_POWERS_ROOT || join(homedir(), 'Nova-Powers-CLI'), 'nova-ui-harness.mjs'));
+  const harnessSource = existsSync(new URL('./nova-ui-harness.mjs', import.meta.url));
   return {
     ok: true,
     integrated: harnessSource,
     evaluationOnly: false,
+    presenceIsSourceOnly: true,
     present: {
       consentedMediaProjectionMirror: liveDisplay,
       adbScreenControl: adb,
       nativeUiHarness: harnessSource,
+      backgroundVirtualDisplays: false,
+      semanticScreenPerception: harnessSource,
+      nativeUiActionExecution: harnessSource,
+      screenStateVerification: harnessSource,
+      liveExecutionPreview: harnessSource,
+      humanTakeoverAndHandback: harnessSource,
+      uiExecutionReplay: harnessSource,
+      taskCheckpointAndResume: harnessSource,
+      deviceCompatibilityChecks: harnessSource,
+      uiFailureRecovery: harnessSource,
+      applicationSpecificLearnedSkills: harnessSource,
+    },
+    implementedInSource: {
       backgroundVirtualDisplays: harnessSource,
       semanticScreenPerception: harnessSource,
       nativeUiActionExecution: harnessSource,
@@ -512,6 +526,10 @@ export function mikaCapabilityGap() {
       deviceCompatibilityChecks: harnessSource,
       uiFailureRecovery: harnessSource,
       applicationSpecificLearnedSkills: harnessSource,
+    },
+    runtimeEvidence: {
+      backgroundVirtualDisplays: 'not_available_until_live_device_start_is_verified; use interaction ui-status for the latest device result',
+      note: 'Source presence does not mean a capability has started successfully on the connected device.',
     },
     reused: [
       'Authorized ADB tap, swipe, text, screencap, and default-display uiautomator dump',
