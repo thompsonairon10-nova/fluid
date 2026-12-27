@@ -52,6 +52,16 @@ function linkifyMessage(content,text){
  for(const match of selected){if(match.start>cursor)content.append(document.createTextNode(value.slice(cursor,match.start)));const link=document.createElement('a');link.className='message-link';link.href=match.href;link.textContent=match.text;link.dataset.linkKind=match.kind;link.setAttribute('data-message-link','');link.title=match.kind==='address'?'Open in Maps':match.kind==='business'?'Search this business':`Open ${match.kind}`;content.append(link);cursor=match.end}
  if(cursor<value.length)content.append(document.createTextNode(value.slice(cursor)));
 }
+function renderMessage(content,text){
+ const lines=String(text??'').split(/\r?\n/);content.replaceChildren();let i=0;
+ while(i<lines.length){
+  if(!lines[i].trim()){i++;continue}
+  if(/^```/.test(lines[i].trim())){const pre=document.createElement('pre');pre.className='message-code';i++;const code=[];while(i<lines.length&&!/^```/.test(lines[i].trim()))code.push(lines[i++]);if(i<lines.length)i++;pre.textContent=code.join('\n');content.append(pre);continue}
+  const bullet=/^\s*[-*•]\s+/.test(lines[i]),numbered=/^\s*\d+[.)]\s+/.test(lines[i]);
+  if(bullet||numbered){const list=document.createElement(numbered?'ol':'ul');list.className='message-list';while(i<lines.length&&(numbered?/^\s*\d+[.)]\s+/:/^\s*[-*•]\s+/).test(lines[i])){const item=document.createElement('li');linkifyMessage(item,lines[i].replace(numbered?/^\s*\d+[.)]\s+/:/^\s*[-*•]\s+/,''));list.append(item);i++;}content.append(list);continue}
+  const block=document.createElement('div');block.className='message-block';linkifyMessage(block,lines[i]);content.append(block);i++;
+ }
+}
 function syncTranscript(){
  const atBottom=rail.scrollHeight-rail.scrollTop-rail.clientHeight<50;
  const ids=new Set(transcript.items.map(x=>x.id));
@@ -67,7 +77,7 @@ function syncTranscript(){
    }
    rail.append(row);rows.set(entry.id,row);
   }
-  const content=row.querySelector('p');if(content.textContent!==entry.text||!content.querySelector('[data-message-link]'))linkifyMessage(content,entry.text);
+  const content=row.querySelector('p');if(content.textContent!==entry.text||!content.querySelector('[data-message-link]'))renderMessage(content,entry.text);
  }
  rail.hidden=!messagesVisible||!transcript.items.length;stage.classList.toggle('has-chat',messagesVisible&&!!transcript.items.length);stage.classList.toggle('body-front',bodyFront);
  if(atBottom)rail.scrollTop=rail.scrollHeight;

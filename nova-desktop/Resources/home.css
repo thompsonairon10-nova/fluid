@@ -38,6 +38,9 @@ body{overflow:hidden}
 .transcript article.user p{color:#f3f7f7}
 .transcript article.powers{text-align:left;align-self:stretch}
 .transcript article.powers p{color:#d2dadd}
+.transcript article .message-block{margin:0 0 8px}.transcript article .message-block:last-child{margin-bottom:0}
+.transcript article .message-list{margin:0 0 8px;padding-left:22px}.transcript article .message-list:last-child{margin-bottom:0}.transcript article .message-list li{padding-left:3px;margin:2px 0}
+.transcript article .message-code{margin:8px 0;padding:9px 10px;overflow:auto;border:1px solid #29383b;border-radius:7px;background:#0b1113;color:#c8f1ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;white-space:pre-wrap}
 .transcript article .message-link{color:#8fe5df;text-decoration:underline;text-decoration-color:#4c8d89;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}
 .transcript article .message-link:hover,.transcript article .message-link:focus-visible{color:#d5fffb;text-decoration-color:#d5fffb}
 .transcript article .message-link:focus-visible{outline:1px solid #90e3dc;outline-offset:2px;border-radius:2px}
