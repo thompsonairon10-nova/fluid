@@ -58,7 +58,7 @@ for(const text of [
    localStorage:{getItem:()=>null},
    setTimeout,clearTimeout,stage:{dataset:{bodyPhase:'rising'}},meshCanvas:{dataset:{shape:'2',morphProgress:0}},
    speaker:{},startupHome:{choose(){}},reset(){},showStatus:assert.fail,
-   voice:async(_,part)=>{calls.push(part);return [calls.length]},
+   voice:async(_,part)=>{calls.push(part?.text??part);return [calls.length]},
    ctx:{decodeAudioData:async b=>new Uint8Array(b)[0],createAnalyser:()=>link,createGain:()=>link,
      createBufferSource:()=>({...link,playbackRate:{value:1},start(){played.push(this.buffer);setImmediate(()=>this.onended())}})}};
  runInNewContext(html.slice(html.indexOf('async function speakReply('),html.indexOf('speaker.onclick=')),c);
