@@ -626,7 +626,7 @@ function novaVoxelTarget(count,spacing=.082){
  for(let i=0;i<count;i++)points.set(occupied[i%occupied.length],i*3);
  return {points,leaders,spacing};
 }
-function voxelForm(id){return id!==2&&id!==18&&id!==31;}
+function voxelForm(id){return id!==1&&id!==2&&id!==18&&id!==31;}
 function cubeMesh(){
  const faces=[
   [[1,0,0],[[.5,-.5,-.5],[.5,.5,-.5],[.5,.5,.5],[.5,-.5,.5]]],
@@ -872,7 +872,13 @@ const ring=(x,y,z,a,b,r,w)=>sq(Math.hypot(x-a,y-b)-r)+z*z<w*w;
 function inside(id,x,y,z){
  const a=Math.atan2(y,x),r=Math.hypot(x,y);
  switch(id){
- case 1:return ball(x,y,z,0,0,0,.78);
+ case 1:{
+  const radius=Math.hypot(x,y,z),longitude=Math.atan2(z,x),latitude=Math.atan2(y,Math.hypot(x,z));
+  const ribbonA=Math.abs(latitude-.46*Math.sin(longitude*2.0+.35))<.12;
+  const ribbonB=Math.abs(latitude+.41*Math.sin(longitude*2.0-.9))<.11;
+  const outerDust=radius>.78&&radius<.93&&Math.sin(longitude*23+latitude*41)*Math.cos(longitude*17-latitude*29)>.82;
+  return (radius>.61&&radius<.78)||(radius>.53&&radius<.84&&(ribbonA||ribbonB))||outerDust;
+ }
  case 3:return [-.63,-.21,.21,.63].some((c,i)=>box(x,y,z,c,-.58+(i+1)*.17,0,.14,(i+1)*.17,.16));
  case 4:return Math.abs(z)<.24&&(x*x+y*y-.50)**3-x*x*y*y*y<0;
  case 5:return Math.abs(z)<.20&&r<.55+.30*Math.cos(5*(a-Math.PI/2));
@@ -1017,9 +1023,9 @@ function createDotBody(canvas,{interactionSurface=canvas,onFrame=()=>{},onError=
  // dots are real time, not prerecorded particles; the solver has 958 bodies in each mode.
  const copies=12,n=fluid.count*copies,positions=new Float32Array(n*3),scratch=new Float32Array(n*3),basinScratch=new Float32Array(n*3),lift=new Float32Array(n),flow=new ParticleFlow(n),centerFlow=new ParticleFlow(n),
  mouth=mouthTarget(n),mouthPoints=new Float32Array(n*3),cache=new Map();
- let mode=33,wanted=33,custom=null,mouthWidth=.24,mouthOpen=.12,paused=({matches:false}).matches,enabled=true,disposed=false,dirty=true,steps=0,raf=0,last=0,lastPhysics=0,speed=1;
+ let mode=1,wanted=1,custom=null,mouthWidth=.24,mouthOpen=.12,paused=({matches:false}).matches,enabled=true,disposed=false,dirty=true,steps=0,raf=0,last=0,lastPhysics=0,speed=1;
  let yaw=.08,pitch=.035,zoom=5.9,w=0,h=0,drag=null,time=0,paletteMode="auto",docked=false,viewYaw=.08,viewPitch=.035,phase="centered",flowDirection=0,centerMorphUntil=0,centerMorphStart=0;
- const hues=paletteFor("auto",2).map(c=>[...c]);
+ const hues=paletteFor("auto",1).map(c=>[...c]);
  const activityColors=Object.freeze({offline:[.3,.4,.55],idle:[.3,.4,.55],opening:[.22,.66,1],waiting:[.26,.72,1],working:[1,.52,.15],reply:[.58,.39,1],'reply-ready':[.18,.92,.72],stopping:[1,.76,.28],failed:[1,.18,.30]});
  let activityState='idle',activityTarget=0,activityAmount=0,activityTint=[...activityColors.idle];
  const focalBase=1/Math.tan(30*Math.PI/360);
@@ -1074,7 +1080,7 @@ return LiquidHomeTarget})())(n);let sculpt=null;let voxelRenderer=null;
   const v=voxelize(raw,id===30 ? .052 : .105);
   voxelCache.set(id,v);return v;
  }
- positions.set(voxelTarget(33)?.points??cache.get(33));lift.fill(1);
+ const initialSphere=makeTarget(1,n);cache.set(1,initialSphere);positions.set(initialSphere);lift.fill(1);
  function target(){if(wanted===35)return liquid.target(time);
   if(wanted===31)return fluidPoints(basin);
   if(wanted===2)return fluidPoints();
@@ -1106,6 +1112,12 @@ const ctx=canvas.getContext('2d',{alpha:true}),sin=Math.sin,cos=Math.cos;
  const color=c=>255*((hues[a][c]*(1-t)+hues[a+1][c]*t)*(1-activityAmount*.5)+activityTint[c]*activityAmount*.5);
  let R=color(0),G=color(1),B=color(2);
  if(colored){const amount=activityAmount*.5;R=255*(colored[k]*(1-amount)+activityTint[0]*amount);G=255*(colored[k+1]*(1-amount)+activityTint[1]*amount);B=255*(colored[k+2]*(1-amount)+activityTint[2]*amount)}
+ if(wanted===1){
+  const longitude=Math.atan2(z,x),latitude=Math.atan2(y,Math.hypot(x,z));
+  const wave=Math.sin(longitude*2.1-latitude*3.2+time*.58+.7*Math.sin(latitude*4-time*.28));
+  const cyan=clamp(.5+.5*wave,0,1),glint=Math.pow(Math.max(0,Math.sin(longitude*4.3+latitude*5.2-time*.9)),14);
+  R=38+125*(1-cyan)+68*glint;G=55+180*cyan+42*glint;B=195+58*cyan+60*glint;
+ }
  if(v){cubes.push({X,Y,Z,S,R,G,B,L:(.80+.20*sin(x*29+y*15+z*44))*clamp(.85+z*.15,.62,1)+.2*react});continue}
  const r=.5*clamp(((colored?6.25:4.15)+1.9*d)*h/650*5.9/Z*(.91+.13*sin(i*2.39996)+.025*sin(i*.8+time*1.7)),1.9,8.2);
  const shade=colored?1.1:.54+.46*clamp(.74+z*.32+y*.2,.36,1);
