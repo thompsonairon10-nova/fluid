@@ -6,7 +6,7 @@ import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {appendFileSync,mkdirSync,rmSync} from 'node:fs';
 import {readdir} from 'node:fs/promises';
-import {homedir,availableParallelism,freemem,totalmem} from 'node:os';
+import {homedir,freemem} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {EmbeddedPowers as PowersClient} from './embedded-powers.mjs';
 import {resolveNodeBinary,workerEnv} from './node-bin.mjs';
@@ -24,8 +24,10 @@ if (helperArg) {
 
 const exec=promisify(execFile);
 const base=dirname(fileURLToPath(import.meta.url)),entry=join(base,'../build/web/index.html'),entryURL=pathToFileURL(entry).href;
-let win,client,visualGeneration=0,browserAbort=null,browserTask=null,nativeLive=false;
+let win,client,visualGeneration=0,browserAbort=null,browserTask=null,nativeLive=false,runningChat=null,taskSubmissionGeneration=0,submissionSequence=0,pendingSubmissions=0;
 const taskWorkers=new Map();
+const waitingChat=[];
+let submissionChain=Promise.resolve();
 const a2a=new A2ABus();
 let fatalDialogShown=false;
 function logLine(line){
@@ -80,23 +82,58 @@ let retry;
 let pasteGestureAt=0;
 function schedule(){
  clearTimeout(retry);
- const capacity=Math.max(1,Math.min(availableParallelism()-1,Math.floor(totalmem()/GiB/3)));
+ if(runningChat||taskWorkers.size)return;
+ if(waitingChat.length&&(!waiting.length||waitingChat[0].sequence<waiting[0].sequence)){startConversation(waitingChat.shift().text);return;}
+ // Keep one task worker by design; Nova's desktop execution is single-worker.
+ const capacity=1;
  while(waiting.length && taskWorkers.size<capacity){
-  if(taskWorkers.size>0&&freemem()<GiB*(1+taskWorkers.size*.5)){
+  if(freemem()<GiB){
    retry=setTimeout(schedule,2000);
    return;
   }
   const item=waiting[0];
   try{startParallelTask(item.text||item);waiting.shift()}
-  catch(error){item.attempts=(item.attempts||0)+1;if(item.attempts<3){waiting.push(waiting.shift());retry=setTimeout(schedule,500)}else{waiting.shift();send({type:'failure',message:`Task could not start after ${item.attempts} attempts: ${error.message}`})}}
+  catch(error){item.attempts=(item.attempts||0)+1;if(item.attempts<3){retry=setTimeout(schedule,500);return;}waiting.shift();send({type:'failure',message:`Task could not start after ${item.attempts} attempts: ${error.message}`});retry=setTimeout(schedule,0);return;}
  }
  if(!waiting.length&&!taskWorkers.size&&!client?.active)send({type:'idle'});
 }
+function startConversation(text){
+ if(runningChat||taskWorkers.size){waitingChat.push({text,sequence:++submissionSequence});return;}
+ const turn={cancelled:false};
+ runningChat=turn;
+ void (async()=>{
+  try{
+   if(!turn.cancelled)await client.chat(text);
+  }catch(error){if(!turn.cancelled)send({type:'chat-failure',message:String(error?.message||error).slice(0,300)});}
+  finally{if(runningChat===turn){runningChat=null;schedule();}}
+ })();
+}
 function stopTasks(){
+ taskSubmissionGeneration++;
  waiting.length=0;
+ waitingChat.length=0;
+ if(runningChat)runningChat.cancelled=true;
  clearTimeout(retry);
  for(const task of taskWorkers.values())task.stop();
  if(browserTask?.active)browserTask.stop?.();
+}
+function queueMessage(text,lane){
+ if(pendingSubmissions+waiting.length+waitingChat.length+taskWorkers.size+(runningChat?1:0)>=32){send({type:'chat-failure',message:'The request queue is full. Wait for active Powers work to finish before sending more.'});return;}
+ pendingSubmissions++;
+ const sequence=++submissionSequence;
+ const generation=taskSubmissionGeneration;
+ submissionChain=submissionChain.then(async()=>{
+  const request=await normalizeSlashRequest(text);
+  if(generation!==taskSubmissionGeneration)return;
+  if(lane==='conversation'&&!text.startsWith('/')){
+   if(runningChat||taskWorkers.size||waiting.length)send({type:'state',message:'Your message is queued behind the active Powers task…'});
+   waitingChat.push({text:request,sequence});
+  }else{
+   if(!taskWorkers.size)resetVisual();
+   waiting.push({text:request,attempts:0,sequence});
+  }
+  schedule();
+ }).catch(error=>send({type:'failure',message:String(error?.message||error).slice(0,300)})).finally(()=>{pendingSubmissions=Math.max(0,pendingSubmissions-1);});
 }
 function startParallelTask(text){
  if(browserTask?.completed){const stale=browserTask;browserTask=null;stale.stop?.();}
@@ -245,13 +282,13 @@ else{
   });
   ipcMain.handle('powers:settings-provider-key',async(e,provider,key)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
-   if(taskWorkers.size)throw Error('Wait for active work to finish before changing provider keys.');
+   if(taskWorkers.size||runningChat)throw Error('Wait for active work to finish before changing provider keys.');
    if(!['openrouter','nvidia','experiential','omniroute'].includes(provider)||typeof key!=='string'||key.length>8192)throw Error('Invalid provider key request.');
    return client.saveProviderKey(provider,key);
   });
   ipcMain.handle('powers:settings-approval',async(e,required)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
-   if(taskWorkers.size)throw Error('Wait for active work to finish before changing approval gates.');
+   if(taskWorkers.size||runningChat)throw Error('Wait for active work to finish before changing approval gates.');
    if(typeof required!=='boolean')throw Error('Invalid approval setting.');
    return client.setApprovalRequired(required);
   });
@@ -295,8 +332,7 @@ else{
   ipcMain.on('powers:request',(event,type,text,lane='task')=>{
    if(event.sender!==win?.webContents||event.senderFrame?.url!==entryURL||event.senderFrame!==win.webContents.mainFrame)return;
    if(type==='status')void client.check();
-   else if(type==='chat'&&lane==='conversation'&&typeof text==='string'&&!text.startsWith('/')&&typeof text==='string'&&text.length<=4000){void normalizeSlashRequest(text).then(request=>client.chat(request));}
-   else if(type==='chat'&&(lane==='task'||String(text).startsWith('/'))&&typeof text==='string'&&text.length<=4000){if(!taskWorkers.size)resetVisual();void normalizeSlashRequest(text).then(request=>{waiting.push({text:request,attempts:0});schedule()});}
+   else if(type==='chat'&&typeof text==='string'&&text.length<=4000){queueMessage(text,lane);}
    else if(type==='cancel'){resetVisual();stopTasks();client.cancel();send({type:'idle'});}
   });
   win.on('focus',()=>{if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}});

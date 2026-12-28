@@ -8,7 +8,6 @@ import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
 let runSisterRequest = null;
-let runConversation = null;
 let loadError = '';
 
 const CHAT_PROVIDERS = new Set(['openrouter','nvidia','experiential','omniroute','ollama','glimmer']);
@@ -24,9 +23,8 @@ async function loadPowers() {
   if (runSisterRequest) return runSisterRequest;
   try {
     const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function' || typeof mod.runConversation !== 'function') throw Error('Powers source did not export the conversation runtime.');
+    if (typeof mod.runSisterRequest !== 'function') throw Error('Powers source did not export the execution runtime.');
     runSisterRequest = mod.runSisterRequest;
-    runConversation = mod.runConversation;
     bindDesktopRuntime(()=>typeof runSisterRequest==='function');
     try {
       const tools = await import('../Nova-Powers-CLI/nova-tools.mjs');
@@ -57,6 +55,11 @@ export class EmbeddedPowers {
     this.messages = Array.isArray(saved.messages) ? saved.messages : null;
     this.selection = saved.selection || null;
     this.a2aInbox = [];
+    this.chatQueue = [];
+  }
+
+  persist() {
+    saveSession({ messages: this.messages, selection: this.selection || null });
   }
 
   receiveA2A(message) {
@@ -171,22 +174,55 @@ export class EmbeddedPowers {
         this.emit({ type: 'idle' });
       }
       if (!completed && !ac.signal.aborted) this.messages = this.messages;
+      const queuedChat = this.chatQueue.shift();
+      if (queuedChat) queueMicrotask(() => void this.chat(queuedChat.text, queuedChat.selection));
     }
   }
 
-  async chat(raw) {
+  async chat(raw, selectedProvider = this.selection) {
     const text = String(raw ?? '').trim();
     if (!text || text.length > 4000) return;
+    if (this.active) {
+      if (this.chatQueue.length >= 32) this.emit({ type: 'chat-failure', message: 'The chat queue is full. Wait for Powers to finish before sending more.' });
+      else this.chatQueue.push({ text, selection: selectedProvider ? { ...selectedProvider } : null });
+      return;
+    }
+    const controller = new AbortController();
+    this.active = controller;
     try {
-      const provider = conversationProviderOptions(this.selection);
-      const answer = await loadPowers().then(() => runConversation(text, provider));
+      const provider = conversationProviderOptions(selectedProvider);
+      const run = await loadPowers();
+      const priorMessages = Array.isArray(this.messages)
+        ? this.messages.filter(message => !(
+          message?.role === 'system' &&
+          /^(?:TASK CONTINUATION|NEW TASK BOUNDARY):/.test(String(message.content || ''))
+        ))
+        : undefined;
+      const answer = await run(text, {
+        ...provider,
+        messages: priorMessages ? [...priorMessages] : undefined,
+        signal: controller.signal,
+        allowTools: true,
+        onConversation: conversation => { this.messages = conversation; },
+        onStep: async step => {
+          const event = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
+          if (event) this.emit(event);
+        },
+      });
+      if (controller.signal.aborted) throw Error('Stop requested.');
       this.emit({ type: 'chat-final', text: String(answer ?? '').slice(0, 100000) });
     } catch (error) {
-      this.emit({ type: 'chat-failure', message: safeText(error?.message || error, 300) });
+      if (!controller.signal.aborted) this.emit({ type: 'chat-failure', message: safeText(error?.message || error, 300) });
+    } finally {
+      this.persist();
+      if (this.active === controller) this.active = null;
+      const next = this.chatQueue.shift();
+      if (next) queueMicrotask(() => void this.chat(next.text, next.selection));
     }
   }
 
   cancel() {
+    this.chatQueue.length = 0;
     this.active?.abort();
     this.sid = null;
     void import('../Nova-Powers-CLI/nova-browser.mjs').then(({ SisterBrowser }) => SisterBrowser.cancelPendingRun()).catch(() => {});
