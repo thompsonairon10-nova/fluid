@@ -95,7 +95,7 @@ import { jarvisAction } from '../Nova-Powers-CLI/nova-jarvis.mjs';
 import { NovaTransaction } from '../Nova-Powers-CLI/nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from '../Nova-Powers-CLI/nova-recovery.mjs';
 import { SisterEngines } from '../Nova-Powers-CLI/nova-engines.mjs';
-import { engineDescriptor } from '../Nova-Powers-CLI/nova-engine-registry.mjs';
+import { engineDescriptor, engineRegistryPrompt, ENGINE_REGISTRY } from '../Nova-Powers-CLI/nova-engine-registry.mjs';
 import { startNovaPowersMcp } from '../Nova-Powers-CLI/nova-powers-mcp.mjs';
 import { NovaSelfHeal } from '../Nova-Powers-CLI/nova-self-heal.mjs';
 import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from '../Nova-Powers-CLI/nova-runtime-version.mjs';
@@ -3913,6 +3913,12 @@ async function runSisterRequestInner(input, opts = {}) {
   const failedChecks = new Map();
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
+  if (allowTools && String(input || '').trim().length > 4 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, {
+      role: 'system',
+      content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available. Search relevant memory and skills for the task, apply useful findings, and record verified reusable learning when the task produces it.`,
+    });
+  }
   if (process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     try {
       const hint = factoryPromptBlock(input);
