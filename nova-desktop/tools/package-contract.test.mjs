@@ -60,7 +60,11 @@ test('Fish key settings keep credentials in the main process and ignore local en
  const ignore=await readFile('../.gitignore','utf8');
  assert.match(settings,/Set Fish Audio key/);
  assert.match(settings,/native\.voice\('fish-configure'\)/);
+ assert.match(settings,/Change Fish voice ID/);
+ assert.match(settings,/native\.voice\('fish-set-voice'\)/);
  assert.match(main,/with hidden answer/);
+ assert.match(main,/k==='fish-set-voice'/);
+ assert.match(main,/serviceSpeed=freeModel\?1:speed/);
  assert.match(main,/FISH_AUDIO_API_KEY/);
  assert.match(preload,/voice:\(k,arg\)=>ipcRenderer\.invoke\('powers:voice',k,arg\)/);
  assert.doesNotMatch(renderer,/FISH_AUDIO_API_KEY|FISH_AUDIO_VOICE_ID|6aa4629e2506d4a857/);

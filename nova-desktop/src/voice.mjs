@@ -10,11 +10,12 @@ import {randomUUID} from 'node:crypto';
 import {safeText} from './receipts.mjs';
 const FISH_DEFAULT_VOICE='6aa4629e2506d4a857';
 const FISH_DEFAULT_MODEL='s3-pro-free';
-async function saveFishKey(key){
+async function saveFishSetting(name,value){
  const dir=join(homedir(),'.nova-cli'),path=join(dir,'.env.local');await mkdir(dir,{recursive:true,mode:0o700});let lines=[];
  try{const info=await stat(path);if(info.uid!==process.getuid()||(info.mode&0o077)!==0)throw Error('Fish Audio private settings must be owned by this user and have mode 0600.');lines=(await readFile(path,'utf8')).split(/\r?\n/)}catch(error){if(error?.code!=='ENOENT'){if(error?.message==='Fish Audio private settings must be owned by this user and have mode 0600.')throw error;throw Error('Fish Audio private settings could not be read.')}}
- lines=lines.filter(line=>!/^\s*(?:export\s+)?FISH_AUDIO_API_KEY\s*=/.test(line));if(key)lines.push(`FISH_AUDIO_API_KEY=${key}`);const temp=join(dir,`.env.local.${randomUUID()}.tmp`);await writeFile(temp,lines.filter(Boolean).join('\n')+'\n',{mode:0o600,flag:'wx'});await chmod(temp,0o600);await rename(temp,path);return {configured:!!key};
+ lines=lines.filter(line=>!new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`).test(line));if(value)lines.push(`${name}=${value}`);const temp=join(dir,`.env.local.${randomUUID()}.tmp`);await writeFile(temp,lines.filter(Boolean).join('\n')+'\n',{mode:0o600,flag:'wx'});await chmod(temp,0o600);await rename(temp,path);return {configured:name==='FISH_AUDIO_API_KEY'&&!!value};
 }
+const saveFishKey=key=>saveFishSetting('FISH_AUDIO_API_KEY',key);
 async function fishConfig(){
  const values={...process.env};
  for(const path of [join(process.cwd(),'.env.local'),join(homedir(),'.nova-cli','.env.local')]){
@@ -50,16 +51,21 @@ export function voice(win,url,send){
   let key='';try{const result=await exec('/usr/bin/osascript',['-e',script],{timeout:120000,maxBuffer:4096});key=String(result.stdout||'').trim()}catch{throw Error('Fish Audio key entry was cancelled or unavailable.')}
   if(!/^[A-Za-z0-9._-]{20,1024}$/.test(key))throw Error('That does not look like a valid Fish Audio key.');await saveFishKey(key);return {configured:true};
  }
+ if(k==='fish-set-voice'){
+  const script='set entry to display dialog "Enter the Fish Audio voice ID. It stays on this Mac." default answer "" with hidden answer buttons {"Cancel", "Save"} default button "Save" cancel button "Cancel"\nreturn text returned of entry';
+  let voiceId='';try{const result=await exec('/usr/bin/osascript',['-e',script],{timeout:120000,maxBuffer:4096});voiceId=String(result.stdout||'').trim()}catch{throw Error('Fish voice ID entry was cancelled or unavailable.')}
+  if(!/^[A-Za-z0-9_-]{16,128}$/.test(voiceId))throw Error('That does not look like a valid Fish Audio voice ID.');await saveFishSetting('FISH_AUDIO_VOICE_ID',voiceId);return {voiceConfigured:true};
+ }
  if(k==='fish-clear'){await saveFishKey('');return {configured:false}}
  if(k==='fish-say'){
   if(!arg||typeof arg.text!=='string'||arg.text.trim().length===0||arg.text.length>1500)throw Error('Fish speech text must be 1–1500 characters.');
   const speed=Number(arg.speed??1.1);if(!Number.isFinite(speed)||speed<.5||speed>2)throw Error('Fish speech speed must be between 0.5× and 2×.');
   const config=await fishConfig();if(!config.key)throw Error('Fish Audio is not configured. Add FISH_AUDIO_API_KEY to a private .env.local file.');
-  tts?.abort();tts=new AbortController();
-  const response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([tts.signal,AbortSignal.timeout(60000)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'balanced',normalize:true,prosody:{speed}})});
+  tts?.abort();tts=new AbortController();const freeModel=config.model.endsWith('-free'),serviceSpeed=freeModel?1:speed;
+  const response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([tts.signal,AbortSignal.timeout(60000)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'balanced',normalize:true,prosody:{speed:serviceSpeed}})});
   if(!response.ok){const status=response.status;await response.body?.cancel().catch(()=>{});if(status===401)throw Error('Fish Audio rejected the saved API key (401).');if(status===402)throw Error('Fish Audio account is out of credit (402).');throw Error(`Fish Audio request failed (${status}).`)}
   const chunks=[];let bytes=0;for await(const chunk of response.body){bytes+=chunk.length;if(bytes>12000000){tts?.abort();throw Error('Fish Audio returned more than 12 MB of audio.')}chunks.push(chunk)}
-  if(!bytes)throw Error('Fish Audio returned an empty audio response.');return new Uint8Array(Buffer.concat(chunks));
+  if(!bytes)throw Error('Fish Audio returned an empty audio response.');return {audio:new Uint8Array(Buffer.concat(chunks)),playbackRate:freeModel?speed:1};
  }
  if(k==='stop'){tts?.abort();until=0;return}
  if(k==='choose'){
