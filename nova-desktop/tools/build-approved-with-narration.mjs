@@ -177,16 +177,16 @@ html = html.slice(0, begin) + String.raw`
    try{
      const result=await voice('fish-say',{text:part,speed:Number(localStorage.getItem('nova-voice-speed')||1.1)});
      if(id!==seq)return {};
-     const raw=result?.audio??result;return {audio:await ctx.decodeAudioData(new Uint8Array(raw).buffer),playbackRate:Number(result?.playbackRate)||1};
+     const raw=result?.audio??result;return {audio:await ctx.decodeAudioData(new Uint8Array(raw).buffer),playbackRate:Number(result?.playbackRate)||1,voiceSource:result?.source||'fish'};
    }catch(error){return {error}}
  }
  function browserSpeak(text,id){return new Promise((resolve,reject)=>{const clean=String(text).replace(/\[[^\]]{1,32}\]/g,'').trim();if(!clean||!('speechSynthesis'in window)){reject(Error('Browser speech is unavailable'));return}const utterance=new SpeechSynthesisUtterance(clean);const voices=speechSynthesis.getVoices();utterance.voice=voices.find(item=>/^en[-_]/i.test(item.lang)&&/natural|premium|enhanced/i.test(item.name))||voices.find(item=>/^en[-_]/i.test(item.lang))||null;utterance.rate=Number(localStorage.getItem('nova-voice-speed')||1.1);utterance.pitch=.72;utterance.onstart=()=>{speakingAudio=true;manualDisplay=true;holdMouth=true;speechBuffer=null;speechStartedAt=ctx.currentTime;stage.dataset.speech='playing'};utterance.onend=()=>resolve();utterance.onerror=()=>reject(Error('Browser speech could not play'));speechSynthesis.speak(utterance)})}
  let ready=prepare(parts[0]);
  for(let index=0;index<parts.length;index++){
-   const {audio,error,playbackRate}=await ready;
+   const {audio,error,playbackRate,voiceSource}=await ready;
    if(id!==seq)return;
    if(!audio){stage.dataset.voiceFallback='browser';await browserSpeak(parts[index],id);if(id!==seq)return;continue}
-   speakingAudio=true;manualDisplay=true;holdMouth=true;homeMode=startupHome.choose('liquid');
+   speakingAudio=true;manualDisplay=true;holdMouth=true;stage.dataset.voiceProvider=voiceSource||'fish';homeMode=startupHome.choose('liquid');
 ` + html.slice(end);
 html=html.replace(playback, playback+';if(index+1<parts.length)ready=prepare(parts[index+1])');
 const audioStateMarker="let muted=localStorage.getItem('nova-voice-muted')==='true',ctx,source,meter,buf,seq=0,speakingAudio=false,mirror=false,recorder=null,stream=null;";

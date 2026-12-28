@@ -65,6 +65,8 @@ test('Fish key settings keep credentials in the main process and ignore local en
  assert.match(main,/with hidden answer/);
  assert.match(main,/k==='fish-set-voice'/);
  assert.match(main,/serviceSpeed=freeModel\?1:speed/);
+ assert.match(main,/AbortSignal\.timeout\(1600\)/);
+ assert.match(main,/Fish Audio timed out and Nova local voice is unavailable/);
  assert.match(main,/FISH_AUDIO_API_KEY/);
  assert.match(preload,/voice:\(k,arg\)=>ipcRenderer\.invoke\('powers:voice',k,arg\)/);
  assert.doesNotMatch(renderer,/FISH_AUDIO_API_KEY|FISH_AUDIO_VOICE_ID|6aa4629e2506d4a857/);
