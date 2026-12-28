@@ -29,7 +29,9 @@ const APPS=Object.freeze({
  photos:{name:'Photos',form:28,kind:'native'}
 });
 export function isTaskRequest(text){
- return urlOpenIntent(text)!==null||/^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(String(text??''));
+ const value=String(text??'').trim();
+ const localDataIntent=/\b(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+)?(?:mac(?:os)?|computer|desktop|documents|downloads|screen|current window)|(?:access|list|show|read|find|search|check|summari[sz]e)\b.{0,100}\b(?:data|files?|folders?|documents?|downloads?|desktop|applications?|apps?|repositories|repos|current window|screen|disk|drive|storage|mac(?:os)?|computer)|\b(?:on|from|in)\s+my\s+mac(?:os)?\b)/i.test(value);
+ return urlOpenIntent(value)!==null||localDataIntent||/^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(value);
 }
 export function launchIntent(text){
  const s=String(text??'').trim().toLowerCase().replace(/^(?:hey )?(?:powers|nova)[, ]+/,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'');

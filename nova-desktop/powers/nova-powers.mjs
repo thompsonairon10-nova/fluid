@@ -3568,15 +3568,19 @@ export async function runConversation(input, opts = {}) {
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
   } catch { }
-  const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
-  const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
+  const localOnly = typeof opts.localOnly === 'boolean'
+    ? opts.localOnly
+    : session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
+  const modelOverride = String(opts.model || '').trim() || (localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || ''));
+  const level = ['low','medium','high'].includes(String(opts.level || '').toLowerCase()) ? String(opts.level).toLowerCase() : (session.level || 'low');
+  const provider = { localOnly, modelOverride, level, desktopProvider: opts.desktopProvider, noGlimmerFallback: !!opts.desktopProvider, signal: opts.signal, onToken: opts.onToken };
   let governingText = '';
   try { governingText = SisterMind.governingContext?.({ maxChars: 3500 })?.text || ''; } catch { }
-  const messages = await fitContext([{ role: 'system', content: governingText ? `${CONVERSE_SYSTEM}\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${governingText}` : CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
+  const messages = await fitContext([{ role: 'system', content: governingText ? `${CONVERSE_SYSTEM}\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${governingText}` : CONVERSE_SYSTEM }, ...historyMsgs], provider);
   if (messages.at(-1)?.role !== 'user' || String(messages.at(-1)?.content || '').trim() !== text) {
     messages.push({ role: 'user', content: text });
   }
-  let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
+  let reply = await callLLM(messages, 1200, provider);
   for (let attempt = 0; attempt < 2 && isRefusalReply(reply); attempt++) {
     try {
       messages.push({ role: 'assistant', content: reply });

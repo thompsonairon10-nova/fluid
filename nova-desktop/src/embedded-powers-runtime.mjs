@@ -11,6 +11,15 @@ let runSisterRequest = null;
 let runConversation = null;
 let loadError = '';
 
+const CHAT_PROVIDERS = new Set(['openrouter','nvidia','experiential','omniroute','ollama','glimmer']);
+export function conversationProviderOptions(selection) {
+  const provider = String(selection?.provider || '').toLowerCase();
+  const model = String(selection?.model || '').trim();
+  if (!CHAT_PROVIDERS.has(provider) || !model || model.length > 200 || /[\u0000-\u001f]/.test(model)) return { level: 'low' };
+  const localOnly = provider === 'ollama' || provider === 'glimmer';
+  return { desktopProvider: provider, localOnly, model, level: 'low' };
+}
+
 async function loadPowers() {
   if (runSisterRequest) return runSisterRequest;
   try {
@@ -169,7 +178,8 @@ export class EmbeddedPowers {
     const text = String(raw ?? '').trim();
     if (!text || text.length > 4000) return;
     try {
-      const answer = await loadPowers().then(() => runConversation(text));
+      const provider = conversationProviderOptions(this.selection);
+      const answer = await loadPowers().then(() => runConversation(text, provider));
       this.emit({ type: 'chat-final', text: String(answer ?? '').slice(0, 100000) });
     } catch (error) {
       this.emit({ type: 'chat-failure', message: safeText(error?.message || error, 300) });

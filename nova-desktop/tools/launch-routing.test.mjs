@@ -12,6 +12,19 @@ test('ordinary chat stays on the conversation lane',()=>{
     assert.equal(isTaskRequest(text),false,text);
 });
 
+test('requests for actual Mac files and current machine state use the tool worker',()=>{
+  for(const text of [
+    "What's on my desktop?",
+    'List files in Downloads',
+    'Find my project notes in Documents',
+    'Tell me what is open on my Mac',
+    'Check how much disk storage is free',
+    'Give Nova access to my macOS data',
+  ]) assert.equal(isTaskRequest(text),true,text);
+  for(const text of ['what is Preview','how does Finder work','can you explain disk storage'])
+    assert.equal(isTaskRequest(text),false,text);
+});
+
 test('explicit app opens outside the visual shortlist use the native app path',()=>{
   assert.equal(appOpenIntent('open Preview').name,'Preview');
   assert.equal(appOpenIntent('please launch Activity Monitor').name,'Activity Monitor');
