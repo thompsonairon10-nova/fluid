@@ -135,10 +135,13 @@ vault `nvidia_api_key` (never paste the key in chat), or set
 - `/agent` locks task mode (every request may run tools). `/chat` locks conversation.
   `/chat <text>` is a one-off chat. `/mode` shows the current mode.
 
-**Never-no rule + workaround loop (agent mode):** she never refuses a doable task. On a
-wall (error, missing app/command, blocked tool) she tries another method, then researches
-official docs → GitHub → YouTube → web and *applies* the workaround. If a reply still
-refuses without trying anything, the loop auto-retries once with a pushback instruction.
+**No-refusal rule + workaround loop (agent mode):** Nova does not abandon an authorized,
+allowed task at the first failure. On an error, missing app/command, or blocked tool, she
+checks the evidence and tries a materially different permitted method; if needed, she
+researches and applies a supported workaround. She reports success only after verification.
+If a reply declines a doable task without attempting an available tool, the runtime may
+retry with a prompt to perform a permitted diagnostic. This rule does not override security,
+privacy, permission, owner-approval, or code-enforced gates; report those blockers exactly.
 
 ## Steps, thoughts, and diffs
 
