@@ -63,7 +63,7 @@ export function voice(win,url,send){
   const config=await fishConfig();if(!config.key)throw Error('Fish Audio is not configured. Add FISH_AUDIO_API_KEY to a private .env.local file.');
   tts?.abort();tts=new AbortController();const request=tts,freeModel=config.model.endsWith('-free'),serviceSpeed=freeModel?1:speed;
   let response;
-  try{response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([request.signal,AbortSignal.timeout(1600)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'low',normalize:true,prosody:{speed:serviceSpeed}})})}
+  try{response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([request.signal,AbortSignal.timeout(1000)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'low',normalize:true,prosody:{speed:serviceSpeed}})})}
   catch(error){
    if(request.signal.aborted)throw Error('Speech cancelled.');
    if(error?.name!=='TimeoutError'&&error?.name!=='TypeError')throw Error('Fish Audio request failed.');
