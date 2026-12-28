@@ -72,3 +72,10 @@ test('Fish key settings keep credentials in the main process and ignore local en
  assert.doesNotMatch(renderer,/FISH_AUDIO_API_KEY|FISH_AUDIO_VOICE_ID|6aa4629e2506d4a857/);
  assert.match(ignore,/^\*\*\/\.env\.local$/m);
 });
+test('Nova desktop conversation voice is natural and complete, not clipped by a briefness rule',async()=>{
+ const source=await readFile('powers/nova-powers.mjs','utf8');
+ assert.match(source,/You are Nova, Airon's sharp, warm, witty personal assistant/);
+ assert.match(source,/light urban slang/);
+ assert.match(source,/usually speak in two to four natural sentences/);
+ assert.doesNotMatch(source,/Talk naturally and briefly/);
+});
