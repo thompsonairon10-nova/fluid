@@ -29,9 +29,9 @@ const APPS=Object.freeze({
  photos:{name:'Photos',form:28,kind:'native'}
 });
 export function isTaskRequest(text){
- const value=String(text??'').trim();
+ const value=String(text??'').trim().replace(/^(?:hey\s+)?(?:powers|nova)[, ]+/i,'').replace(/^(?:(?:please|can you|could you|would you|will you|go ahead and|i need you to|i want you to|help me)\s+)+/i,'');
  const localDataIntent=/\b(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+)?(?:mac(?:os)?|computer|desktop|documents|downloads|screen|current window)|(?:access|list|show|read|find|search|check|summari[sz]e)\b.{0,100}\b(?:data|files?|folders?|documents?|downloads?|desktop|applications?|apps?|repositories|repos|current window|screen|disk|drive|storage|mac(?:os)?|computer)|\b(?:on|from|in)\s+my\s+mac(?:os)?\b)/i.test(value);
- return urlOpenIntent(value)!==null||localDataIntent||/^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read)\s+/i.test(value);
+ return urlOpenIntent(value)!==null||localDataIntent||/^(?:please\s+)?(?:build|create|implement|fix|repair|open(?:\s+up)?|launch|pull\s+up|click|tap|type|scroll|inspect|read|run|execute|check|find|search|install|start|stop|restart|delete|remove|write|edit|update)\s+/i.test(value);
 }
 export function launchIntent(text){
  const s=String(text??'').trim().toLowerCase().replace(/^(?:hey )?(?:powers|nova)[, ]+/,'').replace(/\s+/g,' ').replace(/[.!?]+$/,'');
