@@ -39,3 +39,14 @@ test('desktop injects the canonical CLI engine plan and verified-learning guidan
  assert.match(source,/runAutomaticWorkaround\(\{/);
  assert.match(source,/automaticRecoveryTriggered = true/);
 });
+test('desktop fast lane keeps simple questions light and sends actions through task preflight',async()=>{
+ const source=await readFile('powers/nova-powers.mjs','utf8');
+ const start=source.indexOf('function isFastReadOnlyQuestion(input = \'\')');
+ const end=source.indexOf('\n}',start);
+ assert.ok(start>=0&&end>start,'fast-read-only classifier exists');
+ const isFastReadOnlyQuestion=new Function(`${source.slice(start,end+2)}; return isFastReadOnlyQuestion;`)();
+ assert.equal(isFastReadOnlyQuestion("What's the weather like?"),true);
+ assert.equal(isFastReadOnlyQuestion('What time is it?'),true);
+ assert.equal(isFastReadOnlyQuestion('Open the browser and search for the repo'),false);
+ assert.equal(isFastReadOnlyQuestion('Fix the ADB connection'),false);
+});
