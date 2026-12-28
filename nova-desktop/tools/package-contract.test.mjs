@@ -106,3 +106,16 @@ test('chat paste reads the system clipboard only on the paste shortcut and inser
  assert.match(builder,/input\.setRangeText\(insert,start,end,'end'\)/);
  assert.match(builder,/input\.dispatchEvent\(new Event\('input',\{bubbles:true\}\)\)/);
 });
+test('chat-final is injected into the renderer conversation event switch',async()=>{
+ const builder=await readFile('tools/build-approved-with-narration.mjs','utf8');
+ const renderer=await readFile('build/web/index.html','utf8');
+ assert.match(builder,/const eventBridgeIndex=html\.indexOf\(eventBridgeMarker\)/);
+ assert.match(builder,/const chatEventIndex=html\.indexOf\(chatEventMarker,eventBridgeIndex\)/);
+ const bridge=renderer.indexOf('window.powersNativeEvent=(event)=>{');
+ const chatFinal=renderer.indexOf("case 'chat-final':",bridge);
+ const delta=renderer.indexOf("case 'delta':",bridge);
+ const activity=renderer.indexOf('class BodyActivity');
+ assert.ok(bridge>=0&&chatFinal>bridge&&chatFinal<delta,'chat-final belongs to the main event switch');
+ assert.equal(renderer.indexOf("case 'chat-final':"),chatFinal,'there is only one chat-final handler');
+ assert.ok(activity<bridge,'activity tracker remains separate from transcript handling');
+});

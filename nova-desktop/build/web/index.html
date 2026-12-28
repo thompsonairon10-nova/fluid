@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="description" content="Powers’ standalone liquid desktop home.">
   <title>Powers · Liquid Home</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpEKwq2Uh7hdhShOx/mSy4JhMHkeD17wJMdyH8Nh2/Y='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM=' 'sha256-9/n4mzpYPV2dYau35QeMNwImNDTlkWHKWUjV41ZIMns=' 'sha256-TQZhOBcLG8sdLcM0Um0K4dHW6Ff0/cmhUckdZA8Nufs=' 'sha256-ybiwXswbniorCCDtatrFZa0H9FaMG/df9+N5SyUATeU='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-z6XgQ/CChlETCwAk0hOMQKPcr7tRJnq0MHlFUTCqWLk='; style-src 'sha256-dwbGJkiUFV3cHjx7sgoAEkYu2D+hPRbZjeiYtmkWNUM=' 'sha256-9/n4mzpYPV2dYau35QeMNwImNDTlkWHKWUjV41ZIMns=' 'sha256-TQZhOBcLG8sdLcM0Um0K4dHW6Ff0/cmhUckdZA8Nufs=' 'sha256-ybiwXswbniorCCDtatrFZa0H9FaMG/df9+N5SyUATeU='; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>:root{color-scheme:dark;--bg:#000;--text:#f5f7f9;--secondary:#a5a5a5;--border:#292929}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -1388,8 +1388,7 @@ class BodyActivity {
    case 'terminal-start':case 'terminal-started':this.terminal=true;break;
    case 'terminal-result':this.terminal=false;break;
    case 'reset':this.phase='waiting';this.replyAt=-Infinity;break;
-   case 'chat-final':if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}break;
-  case 'delta':if(typeof event.text==='string'&&event.text.length)this.phase='reply';break;
+   case 'delta':if(typeof event.text==='string'&&event.text.length)this.phase='reply';break;
    case 'final':if(typeof event.text==='string'){this.phase='idle';this.replyAt=now;}break;
    case 'failure':this.phase='idle';this.work=0;this.terminal=false;this.replyAt=-Infinity;if(!this.stopping)this.errorAt=now;break;
    case 'idle':this.phase='idle';this.work=0;this.terminal=false;this.stopping=false;break;
@@ -2701,6 +2700,7 @@ window.powersNativeEvent=(event)=>{
   case 'terminal-started': terminal.began();syncTerminal();break;
   case 'terminal-output': terminal.output(event.channel,event.text);syncTerminal();break;
   case 'terminal-result': terminal.result(event.ok,event.summary,event.status,event.exitCode);syncTerminal();break;
+  case 'chat-final':if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}break;
   case 'delta':
    if(visualRequest)break;
    if(typeof event.text==='string'){

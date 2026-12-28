@@ -279,9 +279,13 @@ html=html.replace(busySubmitMarker," const value=cleanMessage(input.value);if(!v
 const nativeDispatchMarker="nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';\n  temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text});";
 if(!html.includes(nativeDispatchMarker))throw Error('Approved native dispatch marker not found.');
 html=html.replace(nativeDispatchMarker," if(currentTask){nativeBusy=true;received='';pendingText=value.text;input.value='';input.style.height='';temporary('Connecting to Powers…');buttonState();nativePost('chat',{text:value.text,lane:'task'});}else{input.value='';input.style.height='';buttonState();nativePost('chat',{text:value.text,lane:'conversation'});}");
+const eventBridgeMarker="window.powersNativeEvent=(event)=>{";
+const eventBridgeIndex=html.indexOf(eventBridgeMarker);
+if(eventBridgeIndex<0)throw Error('Approved renderer event bridge marker not found.');
 const chatEventMarker="  case 'delta':";
-if(!html.includes(chatEventMarker))throw Error('Approved event switch marker not found.');
-html=html.replace(chatEventMarker,"  case 'chat-final':if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}break;\n"+chatEventMarker);
+const chatEventIndex=html.indexOf(chatEventMarker,eventBridgeIndex);
+if(chatEventIndex<0)throw Error('Approved conversation event switch marker not found.');
+html=html.slice(0,chatEventIndex)+"  case 'chat-final':if(typeof event.text==='string'){transcript.push('powers',event.text);syncTranscript();speakReply(event.text);}break;\n"+html.slice(chatEventIndex);
 const buttonStateMarker="function buttonState(){send.disabled=!nativeBusy&&!input.value.trim();send.textContent=nativeBusy?'Stop':'Send';send.setAttribute('aria-label',nativeBusy?'Stop current Powers task':'Send message');}";
 if(!html.includes(buttonStateMarker))throw Error('Approved button state marker not found.');
 html=html.replace(buttonStateMarker,"function buttonState(){const hasDraft=!!input.value.trim();send.disabled=!nativeBusy&&!hasDraft;send.textContent=nativeBusy&&!hasDraft?'Stop':'Send';send.setAttribute('aria-label',nativeBusy&&!hasDraft?'Stop current Powers task':'Send message');}");
