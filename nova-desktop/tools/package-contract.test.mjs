@@ -33,7 +33,9 @@ test('desktop injects the canonical CLI engine plan and verified-learning guidan
  const source=await readFile('powers/nova-powers.mjs','utf8');
  assert.match(source,/import\s*\{[^}]*engineRegistryPrompt[^}]*ENGINE_REGISTRY[^}]*\}\s*from ['"]\.\.\/Nova-Powers-CLI\/nova-engine-registry\.mjs['"]/s);
  assert.match(source,/engineRegistryPrompt\(input\).*Registry size confirmed: \$\{ENGINE_REGISTRY\.length\}/s);
- assert.match(source,/record verified reusable learning when the task produces it/);
+ assert.match(source,/record verified reusable learning when useful/);
+ assert.match(source,/call load_skill with name adb-access-diagnostics before acting/);
+ assert.match(source,/Every real job includes a learning phase/);
  assert.match(source,/function isFastReadOnlyQuestion\(input = ''\)/);
  assert.match(source,/if \(!fastReadOnly && workerDepth === 0 && allowTools && jobCanHandle\(input\)\)/);
  assert.match(source,/runAutomaticWorkaround\(\{/);

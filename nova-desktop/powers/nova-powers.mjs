@@ -3923,10 +3923,13 @@ async function runSisterRequestInner(input, opts = {}) {
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
   const fastReadOnly = isFastReadOnlyQuestion(input);
+  if (/\b(adb|novaphone|nova phone|android)\b/i.test(input) && /\b(permission|security|unauthori[sz]ed|authori[sz]ation|access|denied|debugging|bypass)\b/i.test(input)) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: 'For this phone access task, call load_skill with name adb-access-diagnostics before acting. Follow its diagnostic and recovery steps; use the existing connection and preserve pairing.' });
+  }
   if (allowTools && String(input || '').trim().length > 4 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, {
       role: 'system',
-      content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available. Search relevant memory and skills for the task, apply useful findings, and record verified reusable learning when the task produces it.`,
+      content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available. Every real job includes a learning phase: search relevant memory and skills, load useful skills, use auto_learn or official research for a remaining knowledge gap, apply what was learned to the same job, then record verified reusable learning when useful. Do not claim learning from a search alone.`,
     });
   }
   if (!fastReadOnly && process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
