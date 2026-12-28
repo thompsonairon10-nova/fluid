@@ -4,10 +4,17 @@ import {promisify} from 'node:util';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {open,mkdtemp,writeFile,unlink,rmdir,readFile,stat} from 'node:fs/promises';
+import {mkdir,rename,chmod} from 'node:fs/promises';
 import {constants} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {safeText} from './receipts.mjs';
 const FISH_DEFAULT_VOICE='6aa4629e2506d4a857';
 const FISH_DEFAULT_MODEL='s3-pro-free';
+async function saveFishKey(key){
+ const dir=join(homedir(),'.nova-cli'),path=join(dir,'.env.local');await mkdir(dir,{recursive:true,mode:0o700});let lines=[];
+ try{const info=await stat(path);if(info.uid!==process.getuid()||(info.mode&0o077)!==0)throw Error('Fish Audio private settings must be owned by this user and have mode 0600.');lines=(await readFile(path,'utf8')).split(/\r?\n/)}catch(error){if(error?.code!=='ENOENT'){if(error?.message==='Fish Audio private settings must be owned by this user and have mode 0600.')throw error;throw Error('Fish Audio private settings could not be read.')}}
+ lines=lines.filter(line=>!/^\s*(?:export\s+)?FISH_AUDIO_API_KEY\s*=/.test(line));if(key)lines.push(`FISH_AUDIO_API_KEY=${key}`);const temp=join(dir,`.env.local.${randomUUID()}.tmp`);await writeFile(temp,lines.filter(Boolean).join('\n')+'\n',{mode:0o600,flag:'wx'});await chmod(temp,0o600);await rename(temp,path);return {configured:!!key};
+}
 async function fishConfig(){
  const values={...process.env};
  for(const path of [join(process.cwd(),'.env.local'),join(homedir(),'.nova-cli','.env.local')]){
@@ -38,6 +45,12 @@ export function voice(win,url,send){
  ipcMain.handle('powers:voice',async(e,k,arg)=>{
  if(!valid(e.sender)||e.senderFrame!==wc.mainFrame)throw Error('Invalid voice source');
  if(k==='fish-status'){const config=await fishConfig();return {configured:!!config.key,voiceConfigured:!!config.voice,model:config.model}}
+ if(k==='fish-configure'){
+  const script='set entry to display dialog "Enter your Fish Audio API key. It stays on this Mac." default answer "" with hidden answer buttons {"Cancel", "Save"} default button "Save" cancel button "Cancel"\nreturn text returned of entry';
+  let key='';try{const result=await exec('/usr/bin/osascript',['-e',script],{timeout:120000,maxBuffer:4096});key=String(result.stdout||'').trim()}catch{throw Error('Fish Audio key entry was cancelled or unavailable.')}
+  if(!/^[A-Za-z0-9._-]{20,1024}$/.test(key))throw Error('That does not look like a valid Fish Audio key.');await saveFishKey(key);return {configured:true};
+ }
+ if(k==='fish-clear'){await saveFishKey('');return {configured:false}}
  if(k==='fish-say'){
   if(!arg||typeof arg.text!=='string'||arg.text.trim().length===0||arg.text.length>1500)throw Error('Fish speech text must be 1–1500 characters.');
   const speed=Number(arg.speed??1.1);if(!Number.isFinite(speed)||speed<.5||speed>2)throw Error('Fish speech speed must be between 0.5× and 2×.');

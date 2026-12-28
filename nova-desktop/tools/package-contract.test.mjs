@@ -52,3 +52,17 @@ test('desktop fast lane keeps simple questions light and sends actions through t
  assert.equal(isFastReadOnlyQuestion('Open the browser and search for the repo'),false);
  assert.equal(isFastReadOnlyQuestion('Fix the ADB connection'),false);
 });
+test('Fish key settings keep credentials in the main process and ignore local env files',async()=>{
+ const main=await readFile('src/voice.mjs','utf8');
+ const preload=await readFile('src/preload.cjs','utf8');
+ const settings=await readFile('tools/build-approved-with-narration.mjs','utf8');
+ const renderer=await readFile('build/web/index.html','utf8');
+ const ignore=await readFile('../.gitignore','utf8');
+ assert.match(settings,/Set Fish Audio key/);
+ assert.match(settings,/native\.voice\('fish-configure'\)/);
+ assert.match(main,/with hidden answer/);
+ assert.match(main,/FISH_AUDIO_API_KEY/);
+ assert.match(preload,/voice:\(k,arg\)=>ipcRenderer\.invoke\('powers:voice',k,arg\)/);
+ assert.doesNotMatch(renderer,/FISH_AUDIO_API_KEY|FISH_AUDIO_VOICE_ID|6aa4629e2506d4a857/);
+ assert.match(ignore,/^\*\*\/\.env\.local$/m);
+});
