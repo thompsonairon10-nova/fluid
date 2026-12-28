@@ -50,6 +50,7 @@ test('desktop injects the canonical CLI engine plan and verified-learning guidan
  assert.match(source,/record verified reusable learning when useful/);
  assert.match(source,/call load_skill with name adb-access-diagnostics before acting/);
  assert.match(source,/Every real job includes a learning phase/);
+ assert.match(source,/Every new owner message is the active objective/);
  assert.match(source,/function isFastReadOnlyQuestion\(input = ''\)/);
  assert.match(source,/if \(!fastReadOnly && workerDepth === 0 && allowTools && jobCanHandle\(input\)\)/);
  assert.match(source,/runAutomaticWorkaround\(\{/);
