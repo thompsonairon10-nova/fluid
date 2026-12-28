@@ -79,3 +79,13 @@ test('Nova desktop conversation voice is natural and complete, not clipped by a 
  assert.match(source,/usually speak in two to four natural sentences/);
  assert.doesNotMatch(source,/Talk naturally and briefly/);
 });
+test('chat paste reads the system clipboard only on the paste shortcut and inserts at the caret',async()=>{
+ const main=await readFile('src/main.mjs','utf8');
+ const preload=await readFile('src/preload.cjs','utf8');
+ const builder=await readFile('tools/build-approved-with-narration.mjs','utf8');
+ assert.match(main,/ipcMain\.handle\('powers:paste-text',async\(e\)=>\{\s*if\(e\.sender!==win\?\.webContents\|\|e\.senderFrame!==win\.webContents\.mainFrame\|\|e\.senderFrame\.url!==entryURL\)throw Error\('Invalid frame'\);\s*return clipboard\.readText\(\)\.slice\(0,4000\);/);
+ assert.match(preload,/pasteText:\(\)=>ipcRenderer\.invoke\('powers:paste-text'\)/);
+ assert.match(builder,/event\.metaKey\|\|event\.ctrlKey/);
+ assert.match(builder,/input\.setRangeText\(insert,start,end,'end'\)/);
+ assert.match(builder,/input\.dispatchEvent\(new Event\('input',\{bubbles:true\}\)\)/);
+});

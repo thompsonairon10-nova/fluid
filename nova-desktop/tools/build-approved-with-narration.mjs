@@ -264,7 +264,8 @@ for(const [from,to] of [
 }
 const eventMarker='window.powersNativeEvent=(event)=>{';
 if(!html.includes(eventMarker))throw Error('Approved renderer event bridge marker not found.');
-html=html.replace(eventMarker,bridge+'\n'+settingsBridgeCode+'\n'+browserWorkBridgeCode+'\n'+messageToggleCode+'\n'+eventMarker);
+const chatPasteBridge=`input.addEventListener('keydown',async event=>{if(!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='v'||!native?.pasteText)return;event.preventDefault();try{const text=await native.pasteText();if(typeof text!=='string'||!text)return;const start=input.selectionStart??input.value.length,end=input.selectionEnd??start,available=Math.max(0,4000-(input.value.length-(end-start))),insert=text.slice(0,available);if(!insert)return;input.setRangeText(insert,start,end,'end');input.dispatchEvent(new Event('input',{bubbles:true}));}catch(error){feedback.textContent='Could not paste from the clipboard.';}});`;
+html=html.replace(eventMarker,bridge+'\n'+settingsBridgeCode+'\n'+browserWorkBridgeCode+'\n'+messageToggleCode+'\n'+chatPasteBridge+'\n'+eventMarker);
 html=html.replace(eventMarker,eventMarker+"\n")
 const submitMarker=' transcript.startUser(value.text);syncTranscript();';
 if(!html.includes(submitMarker))throw Error('Transcript submit marker not found.');

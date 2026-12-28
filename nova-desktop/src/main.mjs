@@ -270,6 +270,10 @@ else{
    if(typeof value!=='string'||value.length>12000)throw Error('Invalid copy text');
    clipboard.writeText(value);return true;
   });
+  ipcMain.handle('powers:paste-text',async(e)=>{
+   if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   return clipboard.readText().slice(0,4000);
+  });
   ipcMain.handle('powers:browser-control',async(e,action,payload={})=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
    if(!['takeover','return','input'].includes(action))throw Error('Unsupported browser control action.');
