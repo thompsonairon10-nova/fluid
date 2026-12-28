@@ -268,6 +268,9 @@ export class EmbeddedPowers {
         signal: controller.signal,
         allowTools: true,
         onConversation: conversation => { this.messages = conversation; this.persist(); },
+        onToken: token => {
+          if (typeof token === 'string' && token) this.emit({ type: 'delta', text: token.slice(0, 100000) });
+        },
         onStep: async step => {
           this.checkpointConversation();
           const event = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
