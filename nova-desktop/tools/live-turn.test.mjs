@@ -55,11 +55,12 @@ for(const text of [
  const calls=[],played=[];
  const link={connect(){return link},disconnect(){},gain:{}};
  const c={muted:false,liveSession:{},silence(){},fxGain:null,seq:1,audioContext:async()=>{},
+   localStorage:{getItem:()=>null},
    setTimeout,clearTimeout,stage:{dataset:{bodyPhase:'rising'}},meshCanvas:{dataset:{shape:'2',morphProgress:0}},
    speaker:{},startupHome:{choose(){}},reset(){},showStatus:assert.fail,
    voice:async(_,part)=>{calls.push(part);return [calls.length]},
    ctx:{decodeAudioData:async b=>new Uint8Array(b)[0],createAnalyser:()=>link,createGain:()=>link,
-     createBufferSource:()=>({...link,start(){played.push(this.buffer);setImmediate(()=>this.onended())}})}};
+     createBufferSource:()=>({...link,playbackRate:{value:1},start(){played.push(this.buffer);setImmediate(()=>this.onended())}})}};
  runInNewContext(html.slice(html.indexOf('async function speakReply('),html.indexOf('speaker.onclick=')),c);
  const done=c.speakReply(text);
  await Promise.resolve();
