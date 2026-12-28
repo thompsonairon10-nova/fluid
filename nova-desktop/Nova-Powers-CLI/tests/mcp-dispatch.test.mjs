@@ -20,6 +20,10 @@ const env = Object.assign(process.env, {
   HOME: temp, USERPROFILE: temp, NOVA_LINK_HOME: store, NOVA_STORE: store,
   NOVA_POWERS_ENTRY: fileURLToPath(new URL('../nova-powers.mjs', import.meta.url)),
   NOVA_TERMINAL_MIRROR: '0', NOVA_MCP_READ_ONLY_STARTUP: '1',
+  // This suite verifies MCP routing, auth scopes, and response formats.
+  // Continuous awareness is covered separately and performs full source
+  // inspection/skill persistence, which can exceed this suite's HTTP deadline.
+  NOVA_JOB_AWAKEN: '0',
   NOVA_REA_CLI: join(bin, 'rea'), NOVA_REA_ARTIFACT_ROOT: artifacts,
   PATH: [bin, dirname(process.execPath), '/usr/bin', '/bin'].join(process.platform === 'win32' ? ';' : ':'),
 });

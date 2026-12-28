@@ -3441,7 +3441,13 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     if (result?.needsApproval && isAutoApproval() && act?.approved !== true && act?.confirm !== true) {
       result = await executeActionInner({ ...act, approved: true, _autoApproved: true }, requestLLM, localOnly, signal, workerDepth);
     }
-    return await attachContinuousAwareness(act, finish(result));
+    const recorded = finish(result);
+    // Parsing compiler output is a pure, read-only formatting helper. Running
+    // the full self-heal/evolution/skill-learning cycle after every parse made
+    // MCP callers wait on unrelated background work. Keep action journaling,
+    // and retain full awareness when this utility itself fails.
+    if (act?.tool === 'parse_errors') return recorded;
+    return await attachContinuousAwareness(act, recorded);
   } catch (e) {
     finish(null, e?.message || String(e));
     await attachContinuousAwareness(act, { ok: false, error: e?.message || String(e) }, e?.message || String(e));
