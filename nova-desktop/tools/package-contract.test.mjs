@@ -34,4 +34,8 @@ test('desktop injects the canonical CLI engine plan and verified-learning guidan
  assert.match(source,/import\s*\{[^}]*engineRegistryPrompt[^}]*ENGINE_REGISTRY[^}]*\}\s*from ['"]\.\.\/Nova-Powers-CLI\/nova-engine-registry\.mjs['"]/s);
  assert.match(source,/engineRegistryPrompt\(input\).*Registry size confirmed: \$\{ENGINE_REGISTRY\.length\}/s);
  assert.match(source,/record verified reusable learning when the task produces it/);
+ assert.match(source,/function isFastReadOnlyQuestion\(input = ''\)/);
+ assert.match(source,/if \(!fastReadOnly && workerDepth === 0 && allowTools && jobCanHandle\(input\)\)/);
+ assert.match(source,/runAutomaticWorkaround\(\{/);
+ assert.match(source,/automaticRecoveryTriggered = true/);
 });

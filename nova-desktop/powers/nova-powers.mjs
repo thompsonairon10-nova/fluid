@@ -101,6 +101,7 @@ import { NovaSelfHeal } from '../Nova-Powers-CLI/nova-self-heal.mjs';
 import { loadedIdentity, assessFreshness, assessFreshnessCached, describeRuntimeFreshness, findRepairRevision, findDuplicateImplementations, candidateDuplicateRoots, assessRestartSafety, inspectRunningProcesses, buildRuntimeReport, readPhoneManifest, verifyRestartOutcome } from '../Nova-Powers-CLI/nova-runtime-version.mjs';
 import { droidPhone, configureDroidFromPrompt } from '../Nova-Powers-CLI/nova-droid-mcp.mjs';
 import { runNovaGitHub } from '../Nova-Powers-CLI/nova-github.mjs';
+import { runAutomaticWorkaround } from '../Nova-Powers-CLI/nova-auto-recovery.mjs';
 import { renderSearchItems } from '../Nova-Powers-CLI/nova-search-results.mjs';
 import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from '../Nova-Powers-CLI/nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3502,6 +3503,14 @@ function isHardRefusal(text) {
 export function professionalBlocker() {
   return 'That task was not started in this turn. No tools were run, so nothing was changed. Please send the request again and I will execute it directly.';
 }
+function isFastReadOnlyQuestion(input = '') {
+  const text = String(input || '').trim();
+  if (!text || text.length > 240) return false;
+  if (/\b(build|code|debug|fix|repair|edit|write|create|install|deploy|push|pull|compile|test|adb|phone|android|pair|connect|open file|read file|run command|browser automation|screenshot|api|mcp|skill|repo|git)\b/i.test(text)) return false;
+  return /^(?:what(?:'s| is)|how(?:'s| is)|where|when|who|why|can you|could you|tell me|is it|will it|do you)\b/i.test(text)
+    || /\b(weather|temperature|forecast|time|date|news|traffic|stock|price|meaning|means|definition)\b/i.test(text)
+    || /\?$/.test(text);
+}
 // Self-upgrade approval hold (owner order): she gets things to upgrade
 // herself only with the owner's approval — absorb/evolve/install/self-
 // repair return this card instead of applying; re-call with approved:true
@@ -3913,13 +3922,14 @@ async function runSisterRequestInner(input, opts = {}) {
   const failedChecks = new Map();
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
+  const fastReadOnly = isFastReadOnlyQuestion(input);
   if (allowTools && String(input || '').trim().length > 4 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, {
       role: 'system',
       content: `${engineRegistryPrompt(input)} Registry size confirmed: ${ENGINE_REGISTRY.length}. This is routing metadata; only execute routes that are relevant and actually available. Search relevant memory and skills for the task, apply useful findings, and record verified reusable learning when the task produces it.`,
     });
   }
-  if (process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
+  if (!fastReadOnly && process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
     try {
       const hint = factoryPromptBlock(input);
       conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
@@ -3935,7 +3945,7 @@ async function runSisterRequestInner(input, opts = {}) {
   if (String(input || '').trim().length > 20 && /\b(https?:\/\/|website|browser|openapi|api|cli|harness|screenshot|diagnose|dns|mermaid|live2d|intelwatch|jq)\b/i.test(String(input || ''))) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: interactionPromptBlock(input) });
   }
-  if (workerDepth === 0 && allowTools && jobCanHandle(input)) {
+  if (!fastReadOnly && workerDepth === 0 && allowTools && jobCanHandle(input)) {
     try {
       const hint = jobAwakenPromptBlock(input) || siteAwakenPromptBlock(input);
       if (hint) conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
@@ -3946,7 +3956,7 @@ async function runSisterRequestInner(input, opts = {}) {
       });
     } catch {}
   }
-  if (process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
+  if (!fastReadOnly && process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
     try {
       const acquired = await interactionTool({ action: 'auto', objective: input }, {
         signal,
@@ -3986,6 +3996,8 @@ async function runSisterRequestInner(input, opts = {}) {
 
   let recoveryBlocker = '';
   const pendingRecoveryNotes = [];
+  let automaticWorkaroundAttempts = 0;
+  let automaticRecoveryTriggered = false;
   const maxRounds = Math.max(10, Number(process.env.NOVA_MAX_ROUNDS || 100) || 100);
   for (let round = 0; round < maxRounds; round++) {
     throwIfAborted();
@@ -4316,8 +4328,29 @@ async function runSisterRequestInner(input, opts = {}) {
       }
       try {
         const rec = noteAttempt(recovery, act, out);
-        if (rec.action === 'switch' || rec.action === 'block') pendingRecoveryNotes.push(rec.message);
-        if (rec.action === 'block') recoveryBlocker = rec.message;
+        if (rec.action === 'switch' || rec.action === 'block') {
+          const workaround = await runAutomaticWorkaround({
+            objective: input,
+            signal,
+            attempts: automaticWorkaroundAttempts,
+            recoveryAction: rec.action,
+            canHandle: factoryCanHandle(input),
+            runSkillFactory,
+            onStep,
+          });
+          if (workaround.attempted) {
+            automaticWorkaroundAttempts++;
+            if (workaround.ok) {
+              automaticRecoveryTriggered = true;
+              conversation.push({ role: 'user', content: `AUTOMATIC_SKILL_WORKAROUND_RESULT:\n${formatToolResult(workaround.result, { outputLimit })}\nResume the original task from the preserved state. Do not repeat the failed route.` });
+            } else {
+              pendingRecoveryNotes.push(`${rec.message} Automatic skill workaround was attempted but did not produce successful execution evidence.`);
+            }
+          } else {
+            pendingRecoveryNotes.push(rec.message);
+          }
+        }
+        if (rec.action === 'block' && !automaticRecoveryTriggered) recoveryBlocker = rec.message;
       } catch { }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
@@ -4352,12 +4385,14 @@ async function runSisterRequestInner(input, opts = {}) {
       }
       for (const r of results) pushResult(r);
       flushRecoveryNotes();
+      if (automaticRecoveryTriggered) { automaticRecoveryTriggered = false; continue; }
       if (recoveryBlocker) return recoveryBlocker;
     } else {
       for (const act of acts) {
         const { out } = await execOne(act);
         pushResult({ act, out });
         flushRecoveryNotes();
+        if (automaticRecoveryTriggered) { automaticRecoveryTriggered = false; break; }
         if (recoveryBlocker) return recoveryBlocker;
       }
 
