@@ -77,6 +77,7 @@ async function readSkillNames(){
 const waiting=[];
 const GiB=1024**3;
 let retry;
+let pasteGestureAt=0;
 function schedule(){
  clearTimeout(retry);
  const capacity=Math.max(1,Math.min(availableParallelism()-1,Math.floor(totalmem()/GiB/3)));
@@ -217,6 +218,7 @@ else{
   process.env.NOVA_FLUID_APP_DATA_DIR=app.getPath('userData');
   logLine(`ready pid=${process.pid} execPath=${process.execPath}`);
   win=new BrowserWindow({width:960,height:640,minWidth:480,minHeight:360,backgroundColor:'#000000',title:'Powers Liquid Classic Rain',titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',webPreferences:{preload:join(base,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,partition:'powers-body'}});
+  win.webContents.on('before-input-event',(_event,input)=>{if(input.type==='keyDown'&&(input.meta||input.control)&&String(input.key||'').toLowerCase()==='v')pasteGestureAt=Date.now();});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',(event,url)=>{if(url!==entryURL)event.preventDefault();});
   win.webContents.on('will-attach-webview',event=>event.preventDefault());
@@ -272,6 +274,8 @@ else{
   });
   ipcMain.handle('powers:paste-text',async(e)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
+   if(Date.now()-pasteGestureAt>1000)throw Error('Paste requires a recent keyboard shortcut');
+   pasteGestureAt=0;
    return clipboard.readText().slice(0,4000);
   });
   ipcMain.handle('powers:browser-control',async(e,action,payload={})=>{

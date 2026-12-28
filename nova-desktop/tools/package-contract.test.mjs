@@ -83,7 +83,10 @@ test('chat paste reads the system clipboard only on the paste shortcut and inser
  const main=await readFile('src/main.mjs','utf8');
  const preload=await readFile('src/preload.cjs','utf8');
  const builder=await readFile('tools/build-approved-with-narration.mjs','utf8');
- assert.match(main,/ipcMain\.handle\('powers:paste-text',async\(e\)=>\{\s*if\(e\.sender!==win\?\.webContents\|\|e\.senderFrame!==win\.webContents\.mainFrame\|\|e\.senderFrame\.url!==entryURL\)throw Error\('Invalid frame'\);\s*return clipboard\.readText\(\)\.slice\(0,4000\);/);
+ assert.match(main,/before-input-event/);
+ assert.match(main,/input\.type==='keyDown'&&\(input\.meta\|\|input\.control\)/);
+ assert.match(main,/pasteGestureAt=Date\.now\(\)/);
+ assert.match(main,/ipcMain\.handle\('powers:paste-text',async\(e\)=>\{\s*if\(e\.sender!==win\?\.webContents\|\|e\.senderFrame!==win\.webContents\.mainFrame\|\|e\.senderFrame\.url!==entryURL\)throw Error\('Invalid frame'\);\s*if\(Date\.now\(\)-pasteGestureAt>1000\)throw Error\('Paste requires a recent keyboard shortcut'\);\s*pasteGestureAt=0;\s*return clipboard\.readText\(\)\.slice\(0,4000\);/);
  assert.match(preload,/pasteText:\(\)=>ipcRenderer\.invoke\('powers:paste-text'\)/);
  assert.match(builder,/event\.metaKey\|\|event\.ctrlKey/);
  assert.match(builder,/input\.setRangeText\(insert,start,end,'end'\)/);
