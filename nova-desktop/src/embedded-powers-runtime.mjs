@@ -3,11 +3,15 @@ import {commandRoute,shapeCommand} from '../Resources/shapes.js';
 import {launchGui,openMacUrl} from './nova-gui-app.mjs';
 // Powers runtime used by the isolated desktop worker process.
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { resolvePowersCliRoot } from './powers-cli-root.mjs';
 import { appOpenIntent, launchIntent, realAppPrompt, urlOpenIntent } from '../Resources/launch.js';
 import { Receipts, safeText, settingsIntent, stepEvent } from './receipts.mjs';
 import { loadSession, saveSession } from './session-store.mjs';
 
-let runSisterRequest = null;
+let powersCli = null;
+let powersCliRoot = '';
 let loadError = '';
 
 const CHAT_PROVIDERS = new Set(['openrouter','nvidia','experiential','omniroute','ollama','glimmer']);
@@ -16,33 +20,75 @@ export function conversationProviderOptions(selection) {
   const model = String(selection?.model || '').trim();
   if (!CHAT_PROVIDERS.has(provider) || !model || model.length > 200 || /[\u0000-\u001f]/.test(model)) return { level: 'low' };
   const localOnly = provider === 'ollama' || provider === 'glimmer';
-  return { desktopProvider: provider, localOnly, model, level: 'low' };
+  return { localOnly, model, level: 'low' };
 }
 
 async function loadPowers() {
-  if (runSisterRequest) return runSisterRequest;
+  if (powersCli) return powersCli;
   try {
-    const mod = await import('../powers/nova-powers.mjs');
-    if (typeof mod.runSisterRequest !== 'function') throw Error('Powers source did not export the execution runtime.');
-    runSisterRequest = mod.runSisterRequest;
-    bindDesktopRuntime(()=>typeof runSisterRequest==='function');
-    try {
-      const tools = await import('../Nova-Powers-CLI/nova-tools.mjs');
-      if (tools.SisterTools && !tools.SisterTools.__fluidStreamWrapped) {
-        const original = tools.SisterTools.run_command.bind(tools.SisterTools);
-        tools.SisterTools.run_command = async (cmd, opts = {}) => {
-          const result = await original(cmd, opts);
-          return result;
-        };
-        tools.SisterTools.__fluidStreamWrapped = true;
-      }
-    } catch { /* streaming is best-effort */ }
+    powersCliRoot = resolvePowersCliRoot();
+    const mod = await import(pathToFileURL(join(powersCliRoot, 'nova-powers.mjs')).href);
+    if (typeof mod.runSisterRequest !== 'function' || typeof mod.handleInput !== 'function') throw Error('Powers CLI did not export its request and provider entrypoints.');
+    powersCli = mod;
+    bindDesktopRuntime(()=>typeof powersCli?.runSisterRequest==='function');
     loadError = '';
-    return runSisterRequest;
+    return powersCli;
   } catch (error) {
     loadError = String(error && error.message ? error.message : error);
     throw error;
   }
+}
+
+async function selectCliProvider(cli, selection) {
+  if (!selection) return {};
+  const provider = String(selection.provider || '').toLowerCase();
+  const model = String(selection.model || '').trim();
+  if (!CHAT_PROVIDERS.has(provider) || !model || model.length > 200 || /[\u0000-\u001f]/.test(model)) throw Error('The selected provider or model is invalid.');
+  if (provider === 'experiential') throw Error('The bundled Powers CLI does not expose Experiential as a runtime-selectable provider. Choose an OpenRouter, NVIDIA, OmniRoute, Ollama or Glimmer model, or update the CLI provider interface first.');
+  const original = { log: console.log, info: console.info, warn: console.warn };
+  try {
+    console.log = console.info = console.warn = () => {};
+    if (provider === 'glimmer') await cli.handleInput('provider glimmer', null, {});
+    else if (provider === 'ollama') await cli.handleInput(`provider local ${model}`, null, {});
+    else {
+      await cli.handleInput(`provider ${provider}`, null, {});
+      await cli.handleInput(`provider model ${model}`, null, {});
+    }
+  } finally {
+    console.log = original.log; console.info = original.info; console.warn = original.warn;
+  }
+  return { localOnly: provider === 'ollama' || provider === 'glimmer', model };
+}
+
+async function withDesktopProviderCredential(selection, fn) {
+  const provider = String(selection?.provider || '').toLowerCase();
+  let key = '';
+  if (['openrouter','nvidia','experiential','omniroute'].includes(provider)) {
+    const { SisterMind } = await import(pathToFileURL(join(resolvePowersCliRoot(), 'nova-mind.mjs')).href);
+    const name = { openrouter: 'openrouter_api_key', nvidia: 'nvidia_api_key', experiential: 'experiential_api_key', omniroute: 'omniroute_api_key' }[provider];
+    try {
+      const hit = SisterMind.vaultRecall(name);
+      if (hit?.ok !== false) key = String(hit?.value || '').trim();
+    } catch { key = ''; }
+  }
+  const envName = { openrouter: 'OPENROUTER_API_KEY', nvidia: 'NVIDIA_API_KEY', experiential: 'EXPERIENTIAL_API_KEY', omniroute: 'OMNIROUTE_API_KEY' }[provider] || '';
+  const scope = createCredentialScope(process.env, key && envName ? { [envName]: key } : {});
+  scope.restore();
+  try { return await fn(scope); }
+  finally { scope.finish(); }
+}
+
+export function createCredentialScope(env = process.env, injected = {}) {
+  const original = new Map();
+  const sensitiveEnvName = name => /(?:^|_)(?:API_KEY|SECRET|PASSWORD|PRIVATE_KEY|ACCESS_KEY|AUTH_TOKEN|TOKEN|CREDENTIALS?)(?:_|$)/i.test(name) && !/(?:_FILE|_PATH)$/i.test(name);
+  for (const name of Object.keys(env)) if (sensitiveEnvName(name)) original.set(name, env[name]);
+  const hide = () => { for (const name of Object.keys(env)) if (sensitiveEnvName(name)) delete env[name]; };
+  const restore = () => {
+    for (const [name, value] of original) env[name] = value;
+    for (const [name, value] of Object.entries(injected)) env[name] = value;
+  };
+  const finish = () => { hide(); for (const [name, value] of original) env[name] = value; };
+  return { hide, restore, finish };
 }
 
 export class EmbeddedPowers {
@@ -62,6 +108,11 @@ export class EmbeddedPowers {
     saveSession({ messages: this.messages, selection: this.selection || null });
   }
 
+  checkpointConversation() {
+    this.persist();
+    if (Array.isArray(this.messages)) this.emit({ type: 'conversation-state', messages: this.messages });
+  }
+
   receiveA2A(message) {
     if (!message || typeof message !== 'object') return false;
     this.a2aInbox.push(message);
@@ -74,7 +125,7 @@ export class EmbeddedPowers {
     try {
       await loadPowers();
       this.emit({ type: 'connection', connected: true, embedded: true });
-      return { ok: true, busy: !!this.active, queued: 0, running: this.active ? 1 : 0, embedded: true, source: 'powers' };
+      return { ok: true, busy: !!this.active, queued: 0, running: this.active ? 1 : 0, embedded: true, source: 'powers-cli', cliRoot: powersCliRoot };
     } catch {
       this.emit({ type: 'connection', connected: false, embedded: true, message: loadError });
       return null;
@@ -100,7 +151,7 @@ export class EmbeddedPowers {
    const page=urlOpenIntent(text);
    if(page&&process.platform==='darwin'){
     this.emit({type:'work-start',tool:'computer',detail:page.url});
-    const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
+    const {SisterBrowser}=await import(pathToFileURL(join(resolvePowersCliRoot(),'nova-browser.mjs')).href);
     process.env.NOVA_BROWSER_HEADLESS='true';
     const result=await SisterBrowser.open(page.url);
     if(result?.ok===true){this.opening({kind:'browser'},ac.signal);completed=true;this.emit({type:'final',text:'Opened '+result.url+' in Nova’s isolated browser.'});}
@@ -118,7 +169,7 @@ export class EmbeddedPowers {
     await this.opening(result.openingTarget,ac.signal);
     return;
    }
-      const run = await loadPowers();
+      const cli = await loadPowers();
       this.emit({ type: 'connection', connected: true, embedded: true });
       if (!this.sid) this.sid = randomUUID();
    const intent=launchIntent(text);const prompt=intent?realAppPrompt(intent,text):settingsIntent(text)?realAppPrompt({kind:'settings'},text):text;
@@ -137,16 +188,23 @@ export class EmbeddedPowers {
       if (dispatchGuidance && runMessages?.[0]?.role === 'system') {
         runMessages[0] = { ...runMessages[0], content: `${runMessages[0].content || ''}\n\n${dispatchGuidance}` };
       }
-      const answer = await run(routedText, {
-        ...(pin?{desktopProvider:pin.provider,localOnly:['ollama','glimmer'].includes(pin.provider),model:pin.model}:{}),
+      const answer = await withDesktopProviderCredential(pin, async credential => {
+        const provider = await selectCliProvider(cli, pin);
+        return cli.runSisterRequest(routedText, {
+        ...provider,
         messages: runMessages,
         context: dispatchGuidance,
         signal: ac.signal,
-        onConversation: conversation => { this.messages = conversation; },
+        onConversation: conversation => {
+          this.messages = conversation;
+          this.persist();
+          this.emit({ type: 'conversation-state', messages: conversation });
+        },
         onToken: token => {
           if (typeof token === 'string' && token) this.emit({ type: 'delta', text: token.slice(0, 100000) });
         },
         onStep: async step => {
+          this.checkpointConversation();
           const ev = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
           if (ev) this.emit(ev);
           if (step?.type === 'action' && ev) receipts.action(step.tool, step.input);
@@ -155,6 +213,9 @@ export class EmbeddedPowers {
             if (target) this.opening(target, ac.signal);
           }
         },
+        onAction: async () => credential.hide(),
+        onToolResult: async () => credential.restore(),
+        });
       });
       if (ac.signal.aborted) throw Error('Stop requested.');
       completed = true;
@@ -191,23 +252,30 @@ export class EmbeddedPowers {
     this.active = controller;
     try {
       const provider = conversationProviderOptions(selectedProvider);
-      const run = await loadPowers();
+      const cli = await loadPowers();
       const priorMessages = Array.isArray(this.messages)
         ? this.messages.filter(message => !(
           message?.role === 'system' &&
           /^(?:TASK CONTINUATION|NEW TASK BOUNDARY):/.test(String(message.content || ''))
         ))
         : undefined;
-      const answer = await run(text, {
+      const answer = await withDesktopProviderCredential(selectedProvider, async credential => {
+        const selected = await selectCliProvider(cli, selectedProvider);
+        return cli.runSisterRequest(text, {
         ...provider,
+        ...selected,
         messages: priorMessages ? [...priorMessages] : undefined,
         signal: controller.signal,
         allowTools: true,
-        onConversation: conversation => { this.messages = conversation; },
+        onConversation: conversation => { this.messages = conversation; this.persist(); },
         onStep: async step => {
+          this.checkpointConversation();
           const event = stepEvent(step && typeof step === 'object' ? step : { text: String(step || '') });
           if (event) this.emit(event);
         },
+        onAction: async () => credential.hide(),
+        onToolResult: async () => credential.restore(),
+        });
       });
       if (controller.signal.aborted) throw Error('Stop requested.');
       this.emit({ type: 'chat-final', text: String(answer ?? '').slice(0, 100000) });
@@ -225,7 +293,7 @@ export class EmbeddedPowers {
     this.chatQueue.length = 0;
     this.active?.abort();
     this.sid = null;
-    void import('../Nova-Powers-CLI/nova-browser.mjs').then(({ SisterBrowser }) => SisterBrowser.cancelPendingRun()).catch(() => {});
+    void import(pathToFileURL(join(resolvePowersCliRoot(), 'nova-browser.mjs')).href).then(({ SisterBrowser }) => SisterBrowser.cancelPendingRun()).catch(() => {});
   }
 
   async catalog(choice){
@@ -254,14 +322,14 @@ export class EmbeddedPowers {
     return mod.desktopSetApprovalRequired(required);
   }
   async browserFrame(signal){
-   const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
+    const {SisterBrowser}=await import(pathToFileURL(join(resolvePowersCliRoot(), 'nova-browser.mjs')).href);
    if(signal.aborted||!(await SisterBrowser.status()).open)return null;
    const shot=await SisterBrowser.captureFrame();
    if(!shot.ok||signal.aborted||!Buffer.isBuffer(shot.data)||shot.data.length<8||shot.data.readUInt32BE(0)!==0x89504e47)return null;
    return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){
-   const {SisterBrowser}=await import('../Nova-Powers-CLI/nova-browser.mjs');
+   const {SisterBrowser}=await import(pathToFileURL(join(resolvePowersCliRoot(), 'nova-browser.mjs')).href);
    if(action==='takeover')return SisterBrowser.takeOver(true,{bringToFront:false});
    if(action==='return')return SisterBrowser.takeOver(false,{bringToFront:false});
    if(action==='input')return SisterBrowser.humanAction(payload);

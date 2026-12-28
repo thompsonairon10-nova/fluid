@@ -1,10 +1,10 @@
 import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile, stat, realpath } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { packager } from '@electron/packager';
 import { build } from 'esbuild';
-import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyPackagedRenderer, verifyCliEngineRegistry } from './build-contract.mjs';
+import { APP_NAME, BUNDLE_ID, NOVA_JPEG_SHA256, sha256, TOOLCHAIN, copySourceTree, selectRenderer, requireFile, verifyPinnedManifest, verifyPackagedRenderer, verifyCliEngineRegistry, verifyCanonicalCliBinding } from './build-contract.mjs';
 
 function run(command,args,options={}){
  const result=spawnSync(command,args,{stdio:'inherit',...options});
@@ -29,6 +29,7 @@ function installRuntime(cwd) {
  throw Error('No supported package installer found: npm or pnpm is required.');
 }
 const root=resolve('.');
+const canonicalCliRoot=resolve(process.env.NOVA_POWERS_ROOT||join(homedir(),'Nova-Powers-CLI'));
 let stage;
 try {
  if(process.platform!=='darwin'||process.arch!=='x64')throw Error('Run on the Intel Mac (darwin x64), with macOS 13+ and Apple Command Line Tools.');
@@ -49,7 +50,8 @@ try {
  // Neither an external ~/NovaCLI tree nor a pre-existing .app shell is used.
  await copySourceTree(join(stage,'Nova-Powers-CLI'),join(stage,'powers'));
  await copySourceTree(join(root,'powers'),join(stage,'powers'));
- await verifyCliEngineRegistry({cliRoot:join(stage,'Nova-Powers-CLI'),runtimeRoot:join(stage,'powers')});
+ await verifyCliEngineRegistry({cliRoot:canonicalCliRoot,runtimeRoot:canonicalCliRoot});
+ await verifyCanonicalCliBinding({cliRoot:canonicalCliRoot,runtimeRoot:join(stage,'powers')});
  const runtimeManifest=JSON.parse(await readFile(join(stage,'Nova-Powers-CLI/package.json'),'utf8'));
  const runtimeLock=JSON.parse(await readFile(join(stage,'Nova-Powers-CLI/package-lock.json'),'utf8'));
  const actual=runtimeManifest.dependencies??{}, locked=runtimeLock.packages?.['']?.dependencies??{};

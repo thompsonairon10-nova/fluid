@@ -44,6 +44,7 @@ export class EmbeddedPowers {
       env: workerEnv(process.env, {
         NOVA_FLUID_WORKSPACE: workspace,
         NOVA_FLUID_APP_DATA_DIR: process.env.NOVA_FLUID_APP_DATA_DIR || '',
+        NOVA_POWERS_ROOT: process.env.NOVA_POWERS_ROOT || join(homedir(), 'Nova-Powers-CLI'),
         NOVA_NODE_BIN: bin,
         NOVA_PROJECTS: workspace,
       }),
@@ -142,6 +143,11 @@ export class EmbeddedPowers {
       let msg;
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg.op === 'event' && msg.event) {
+        if (msg.event.type === 'conversation-state' && Array.isArray(msg.event.messages)) {
+          this.messages = msg.event.messages;
+          this.persist();
+          continue;
+        }
         if (msg.event.type === 'idle') this.active = null;
         this.emit(msg.event);
         continue;
@@ -257,8 +263,15 @@ export class EmbeddedPowers {
   async chat(raw) {
     const text = String(raw ?? '').trim();
     if (!text || text.length > 4000) return;
-    try { await this.request('chat', { text }, 0); }
-    catch (error) { this.emit({ type: 'chat-failure', message: String(error?.message || error).slice(0, 300) }); }
+    try {
+      const result = await this.request('chat', { text, messages: loadSession().messages || this.messages || null, selection: this.selection || loadSession().selection || null }, 0);
+      if (Array.isArray(result?.messages)) this.messages = result.messages;
+      if (result?.selection) this.selection = result.selection;
+      this.persist();
+    } catch (error) {
+      this.messages = loadSession().messages || this.messages;
+      this.emit({ type: 'chat-failure', message: String(error?.message || error).slice(0, 300) });
+    }
   }
 
   cancel() {

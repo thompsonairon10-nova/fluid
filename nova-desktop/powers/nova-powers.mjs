@@ -1008,6 +1008,7 @@ function desktopProviderKey(provider) {
   if (provider === 'omniroute') return omnirouteApiKeyFromEnvAndConfig(cfg, session);
   return '';
 }
+
 function desktopProviderKeySource(provider) {
   if (desktopVaultKey(provider)) return 'Powers Vault';
   if (provider === 'openrouter') return session.apiKeyOverride ? 'session' : process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY ? 'environment' : cfg.ApiKey ? 'config' : 'none';

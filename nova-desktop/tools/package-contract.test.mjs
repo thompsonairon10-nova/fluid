@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {verifyPinnedManifest,verifyRenderer,verifyCliEngineRegistry,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
+import {verifyPinnedManifest,verifyRenderer,verifyCliEngineRegistry,verifyCanonicalCliBinding,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
 
 test('build dependencies pinned and lockfile exact',async()=>{
  verifyPinnedManifest(JSON.parse(await readFile('package.json','utf8')),JSON.parse(await readFile('package-lock.json','utf8')));
@@ -28,6 +28,20 @@ test('canonical CLI engine registry is present and complete',async()=>{
  const result=await verifyCliEngineRegistry({cliRoot:'Nova-Powers-CLI',runtimeRoot:'Nova-Powers-CLI'});
  assert.deepEqual(result.engines,['learning','building','debugging','coding','cloning','reverse']);
  assert.match(result.digest,/^[a-f0-9]{64}$/);
+});
+test('desktop dispatches through the canonical CLI entrypoint and rejects adapter dispatch',async()=>{
+ const cli=await mkdtemp(join(tmpdir(),'nova-cli-baseline-'));
+ const desktop=await mkdtemp(join(tmpdir(),'nova-desktop-baseline-'));
+ try{
+  const cliSource=await readFile('Nova-Powers-CLI/nova-powers.mjs','utf8');
+  await writeFile(join(cli,'nova-powers.mjs'),cliSource);
+  await (await import('node:fs/promises')).mkdir(join(desktop,'src'),{recursive:true});
+  const runtime=await readFile('src/embedded-powers-runtime.mjs','utf8');
+  await writeFile(join(desktop,'src','embedded-powers-runtime.mjs'),runtime);
+  await verifyCanonicalCliBinding({cliRoot:cli,runtimeRoot:join(desktop,'powers')});
+  await writeFile(join(desktop,'src','embedded-powers-runtime.mjs'),runtime.replace('cli.runSisterRequest(routedText','desktop.runSisterRequest(routedText'));
+  await assert.rejects(verifyCanonicalCliBinding({cliRoot:cli,runtimeRoot:join(desktop,'powers')}),/not dispatching chat through the canonical Powers CLI/);
+ }finally{await rm(cli,{recursive:true,force:true});await rm(desktop,{recursive:true,force:true});}
 });
 test('desktop injects the canonical CLI engine plan and verified-learning guidance',async()=>{
  const source=await readFile('powers/nova-powers.mjs','utf8');

@@ -1,15 +1,16 @@
 import {voice} from './voice.mjs';
 import {app,BrowserWindow,ipcMain,Menu,dialog,shell,clipboard} from 'electron';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {resolvePowersCliRoot} from './powers-cli-root.mjs';
 import {dirname,join} from 'node:path';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {appendFileSync,mkdirSync,rmSync} from 'node:fs';
-import {readdir} from 'node:fs/promises';
 import {homedir,freemem} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {EmbeddedPowers as PowersClient} from './embedded-powers.mjs';
 import {resolveNodeBinary,workerEnv} from './node-bin.mjs';
+import {loadSession,saveSession} from './session-store.mjs';
 import {A2ABus,a2aEnvelope} from './a2a-bus.mjs';
 import {safeScreenText} from './guard.mjs';
 import {guardOutputPipe} from './stdio.mjs';
@@ -64,17 +65,18 @@ async function normalizeSlashRequest(text){
  const engine=raw.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
  if(!engine)return raw;
  try{
-  const {ENGINE_REGISTRY}=await import(join(base,'../Nova-Powers-CLI/nova-engine-registry.mjs'));
+  const cliRoot=resolvePowersCliRoot();
+  const {ENGINE_REGISTRY}=await import(pathToFileURL(join(cliRoot,'nova-engine-registry.mjs')).href);
   const descriptor=ENGINE_REGISTRY.find(item=>item.id.toLowerCase()===engine[1].toLowerCase());
   if(!descriptor)return raw;
   return `Use the ${descriptor.id} engine for this task.${engine[2]?` ${engine[2]}`:''}`;
  }catch{return raw}
 }
 async function readSkillNames(){
- const names=[];
- async function walk(dir){for(const item of await readdir(dir,{withFileTypes:true})){if(item.name.startsWith('.'))continue;const path=join(dir,item.name);if(item.isDirectory())await walk(path);else if(item.isFile()&&item.name.toLowerCase().endsWith('.md'))names.push(item.name.slice(0,-3));}}
- await walk(join(base,'../Nova-Powers-CLI/skills')).catch(()=>{});
- return [...new Set(names)].sort((a,b)=>b.length-a.length);
+ const cliRoot=resolvePowersCliRoot();
+ const {discoverCapabilities}=await import(pathToFileURL(join(cliRoot,'nova-skill-registry.mjs')).href);
+ const inventory=discoverCapabilities('');
+ return [...new Set((inventory?.skills||[]).map(skill=>String(skill?.name||'').trim()).filter(Boolean))].sort((a,b)=>b.length-a.length);
 }
 const waiting=[];
 const GiB=1024**3;
@@ -188,8 +190,16 @@ function startParallelTask(text){
    }else if(msg?.op==='peer' && ['started','finished','failed'].includes(msg.status)){
     a2a.broadcast(a2aEnvelope({from:taskId,type:'agent.status',taskId,payload:{status:msg.status}}));
    }else if(msg?.op==='event'&&msg.event){
-    if(!['idle','delta','reset','a2a-received'].includes(msg.event.type))send({...msg.event,taskId});
+    if(msg.event.type==='conversation-state'&&Array.isArray(msg.event.messages)){
+     saveSession({messages:msg.event.messages});
+     if(client)client.messages=msg.event.messages;
+    }else if(!['idle','delta','reset','a2a-received'].includes(msg.event.type))send({...msg.event,taskId});
    }else if(msg?.id===requestId && typeof msg.ok==='boolean'){
+    if(msg.ok&&Array.isArray(msg.result?.messages)){
+     const messages=msg.result.messages;
+     saveSession({messages});
+     client.messages=messages;
+    }
     if(msg.ok&&task.browserOpened){
      void task.browserReadyPromise?.then(ready=>{
       if(!ready){finish(null);return;}
@@ -210,7 +220,7 @@ function startParallelTask(text){
   if(!keepWorkspace){try{rmSync(workspace,{recursive:true,force:true});}catch(error){logLine(`workspace cleanup failed task=${taskId} error=${error.message}`);}}
   schedule();
  });
- child.stdin.write(JSON.stringify({id:requestId,op:'send',text,selection:client?.selection||null})+'\n');
+ child.stdin.write(JSON.stringify({id:requestId,op:'send',text,messages:loadSession().messages||null,selection:client?.selection||null})+'\n');
  send({type:'state',message:'Working on your request…',taskId});
  return taskId;
 }
@@ -294,7 +304,8 @@ else{
   });
   ipcMain.handle('powers:slash-catalog',async(e)=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
-   const {ENGINE_REGISTRY}=await import(join(base,'../Nova-Powers-CLI/nova-engine-registry.mjs'));
+   const cliRoot=resolvePowersCliRoot();
+   const {ENGINE_REGISTRY}=await import(pathToFileURL(join(cliRoot,'nova-engine-registry.mjs')).href);
    const skills=await readSkillNames();
    return {engines:ENGINE_REGISTRY.map(item=>({command:item.id,label:item.title,detail:item.route})),skills:skills.sort().map(name=>({command:`skill ${name}`,label:name,detail:'Load this skill for the task'}))};
   });

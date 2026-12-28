@@ -73,8 +73,10 @@ async function handle(msg) {
       return;
     }
     if (msg.op === 'chat') {
+      if (Array.isArray(msg.messages)) client.messages = msg.messages;
+      if (msg.selection && typeof msg.selection === 'object') client.selection = msg.selection;
       await client.chat(msg.text);
-      send({ id, ok: true, result: true });
+      send({ id, ok: true, result: { messages: client.messages, selection: client.selection || null } });
       return;
     }
     if (msg.op === 'cancel') {

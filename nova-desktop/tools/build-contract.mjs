@@ -1,6 +1,6 @@
 import { readFile, stat, lstat, cp, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 export const APPROVED_RENDERER_SHA256 = 'f645aaeaddc58c814b2c272c6c0892ee5ff13b6e5d2d4290abaa621c39702c19';
 export const REJECTED_RENDERER_SHA256 = 'aa6d45a3502e6cef92225f940eeefb6d7ec96a9f8905d6d74e099759ed233e6a';
@@ -9,6 +9,24 @@ export const NOVA_JPEG_SHA256 = '5fabdf37c058a3e69480aacae058ec620a17d9e0cef6275
 export const APP_NAME = 'Powers Liquid Classic Rain';
 export const BUNDLE_ID = 'ai.nova.powers.liquid.electron';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export async function verifyCanonicalCliBinding({ cliRoot, runtimeRoot }) {
+  const cliPath = join(resolve(cliRoot), 'nova-powers.mjs');
+  const runtimePath = join(dirname(resolve(runtimeRoot)), 'src', 'embedded-powers-runtime.mjs');
+  const [cli, runtime] = await Promise.all([readFile(cliPath, 'utf8'), readFile(runtimePath, 'utf8')]);
+  if (!/export async function runSisterRequest\(input, opts = \{\}\)/.test(cli) || !/export async function handleInput\(input, rl = null, opts = \{\}\)/.test(cli)) {
+    throw Error('The selected canonical Powers CLI is missing its request or provider-selection entrypoint.');
+  }
+  if (!runtime.includes('resolvePowersCliRoot()') || !runtime.includes("import(pathToFileURL(join(powersCliRoot, 'nova-powers.mjs')).href)") || !runtime.includes('cli.runSisterRequest(routedText')) {
+    throw Error('Nova Desktop is not dispatching chat through the canonical Powers CLI entrypoint.');
+  }
+  if (!runtime.includes('cli.handleInput(`provider ${provider}`') || !runtime.includes('SisterMind.vaultRecall(name)') || !runtime.includes('onAction: async () => credential.hide()')) {
+    throw Error('Nova Desktop provider selection or protected credential bridge is missing.');
+  }
+  if (!runtime.includes('async function createCredentialScope') && !runtime.includes('export function createCredentialScope')) {
+    throw Error('Nova Desktop is missing its child-process credential isolation scope.');
+  }
+  return { cli: sha256(cli), runtime: sha256(runtime) };
+}
 
 export async function requireFile(path) {
   let info;
