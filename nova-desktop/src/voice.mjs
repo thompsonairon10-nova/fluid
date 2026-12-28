@@ -3,9 +3,19 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {open,mkdtemp,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {open,mkdtemp,writeFile,unlink,rmdir,readFile,stat} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {safeText} from './receipts.mjs';
+const FISH_DEFAULT_VOICE='6aa4629e2506d4a857';
+const FISH_DEFAULT_MODEL='s3-pro-free';
+async function fishConfig(){
+ const values={...process.env};
+ for(const path of [join(process.cwd(),'.env.local'),join(homedir(),'.nova-cli','.env.local')]){
+  try{const info=await stat(path);if(info.uid!==process.getuid()||(info.mode&0o077)!==0)throw Error('Fish Audio private settings must be owned by this user and have mode 0600.');const raw=await readFile(path,'utf8');for(const line of raw.split(/\r?\n/)){const match=line.match(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)\s*$/);if(!match)continue;let value=match[2].trim();if((value.startsWith('"')&&value.endsWith('"'))||(value.startsWith("'")&&value.endsWith("'")))value=value.slice(1,-1);if(!Object.hasOwn(values,match[1]))values[match[1]]=value}}
+  catch(error){if(error?.code==='ENOENT')continue;if(error?.message==='Fish Audio private settings must be owned by this user and have mode 0600.')throw error;throw Error('Fish Audio private settings could not be read.')}
+ }
+ return {key:values.FISH_AUDIO_API_KEY||'',voice:values.FISH_AUDIO_VOICE_ID||FISH_DEFAULT_VOICE,model:values.FISH_AUDIO_MODEL||FISH_DEFAULT_MODEL};
+}
 const exec=promisify(execFile);
 async function local(){
  const {stdout}=await exec('/bin/ps',['-axww','-o','pid=,command='],{timeout:5000,maxBuffer:8388608});
@@ -27,6 +37,17 @@ export function voice(win,url,send){
  wc.session.setPermissionRequestHandler((w,p,answer,d)=>answer(valid(w)&&p==='media'&&Date.now()<until&&d.mediaTypes?.length===1&&d.mediaTypes[0]==='audio'));
  ipcMain.handle('powers:voice',async(e,k,arg)=>{
  if(!valid(e.sender)||e.senderFrame!==wc.mainFrame)throw Error('Invalid voice source');
+ if(k==='fish-status'){const config=await fishConfig();return {configured:!!config.key,voiceConfigured:!!config.voice,model:config.model}}
+ if(k==='fish-say'){
+  if(!arg||typeof arg.text!=='string'||arg.text.trim().length===0||arg.text.length>1500)throw Error('Fish speech text must be 1–1500 characters.');
+  const speed=Number(arg.speed??1.1);if(!Number.isFinite(speed)||speed<.5||speed>2)throw Error('Fish speech speed must be between 0.5× and 2×.');
+  const config=await fishConfig();if(!config.key)throw Error('Fish Audio is not configured. Add FISH_AUDIO_API_KEY to a private .env.local file.');
+  tts?.abort();tts=new AbortController();
+  const response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([tts.signal,AbortSignal.timeout(60000)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'balanced',normalize:true,prosody:{speed}})});
+  if(!response.ok){const status=response.status;await response.body?.cancel().catch(()=>{});if(status===401)throw Error('Fish Audio rejected the saved API key (401).');if(status===402)throw Error('Fish Audio account is out of credit (402).');throw Error(`Fish Audio request failed (${status}).`)}
+  const chunks=[];let bytes=0;for await(const chunk of response.body){bytes+=chunk.length;if(bytes>12000000){tts?.abort();throw Error('Fish Audio returned more than 12 MB of audio.')}chunks.push(chunk)}
+  if(!bytes)throw Error('Fish Audio returned an empty audio response.');return new Uint8Array(Buffer.concat(chunks));
+ }
  if(k==='stop'){tts?.abort();until=0;return}
  if(k==='choose'){
  const choice=await dialog.showMessageBox(win,{type:'question',title:'Voice input',message:'Another local listener is using the microphone.',detail:'Live captions show future turns from that listener. To use the desktop microphone, close the separate listener first.',buttons:['Cancel','Live captions'],defaultId:0,cancelId:0});
