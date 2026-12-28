@@ -63,14 +63,17 @@ export function voice(win,url,send){
   const config=await fishConfig();if(!config.key)throw Error('Fish Audio is not configured. Add FISH_AUDIO_API_KEY to a private .env.local file.');
   tts?.abort();tts=new AbortController();const request=tts,freeModel=config.model.endsWith('-free'),serviceSpeed=freeModel?1:speed;
   let response;
+  const localSpeak=async()=>{
+   const local=await fetch('http://127.0.0.1:17788/speak',{method:'POST',redirect:'error',headers:{'X-Voice':'af_heart'},body:safeText(arg.text,1500),signal:AbortSignal.any([request.signal,AbortSignal.timeout(15000)])});
+   if(!local.ok)throw Error('Fish Audio timed out and Nova local voice is unavailable.');const chunks=[];let bytes=0;for await(const chunk of local.body){bytes+=chunk.length;if(bytes>12000000){request.abort();throw Error('Local voice returned too much audio.')}chunks.push(chunk)}const audio=Buffer.concat(chunks);if(audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')throw Error('Invalid local speech audio.');return {audio:new Uint8Array(audio),playbackRate:speed,source:'local'};
+  };
   try{response=await fetch('https://api.fish.audio/v1/tts',{method:'POST',redirect:'error',signal:AbortSignal.any([request.signal,AbortSignal.timeout(1000)]),headers:{Authorization:`Bearer ${config.key}`,'Content-Type':'application/json',model:config.model},body:JSON.stringify({text:arg.text,reference_id:config.voice,format:'mp3',mp3_bitrate:128,latency:'low',normalize:true,prosody:{speed:serviceSpeed}})})}
   catch(error){
    if(request.signal.aborted)throw Error('Speech cancelled.');
    if(error?.name!=='TimeoutError'&&error?.name!=='TypeError')throw Error('Fish Audio request failed.');
-   const local=await fetch('http://127.0.0.1:17788/speak',{method:'POST',redirect:'error',headers:{'X-Voice':'af_heart'},body:safeText(arg.text,1500),signal:AbortSignal.any([request.signal,AbortSignal.timeout(15000)])});
-   if(!local.ok)throw Error('Fish Audio timed out and Nova local voice is unavailable.');const chunks=[];let bytes=0;for await(const chunk of local.body){bytes+=chunk.length;if(bytes>12000000){request.abort();throw Error('Local voice returned too much audio.')}chunks.push(chunk)}const audio=Buffer.concat(chunks);if(audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')throw Error('Invalid local speech audio.');return {audio:new Uint8Array(audio),playbackRate:speed,source:'local'};
+   return await localSpeak();
   }
-  if(!response.ok){const status=response.status;await response.body?.cancel().catch(()=>{});if(status===401)throw Error('Fish Audio rejected the saved API key (401).');if(status===402)throw Error('Fish Audio account is out of credit (402).');throw Error(`Fish Audio request failed (${status}).`)}
+  if(!response.ok){await response.body?.cancel().catch(()=>{});return await localSpeak();}
   const chunks=[];let bytes=0;for await(const chunk of response.body){bytes+=chunk.length;if(bytes>12000000){tts?.abort();throw Error('Fish Audio returned more than 12 MB of audio.')}chunks.push(chunk)}
   if(!bytes)throw Error('Fish Audio returned an empty audio response.');return {audio:new Uint8Array(Buffer.concat(chunks)),playbackRate:freeModel?speed:1,source:'fish'};
  }
