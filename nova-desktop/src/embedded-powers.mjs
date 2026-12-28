@@ -62,7 +62,7 @@ export class EmbeddedPowers {
       this.worker = null;
       const pending = [...this.pending.values()];
       this.pending.clear();
-      for (const item of pending) item.reject(new Error('Powers worker stopped.'));
+      for (const item of pending) item.reject(new Error('The background process stopped.'));
       if (this.active) {
         // Keep the active controller and request ownership intact. send() has
         // a bounded replay path below, so a transient worker exit does not
@@ -77,24 +77,24 @@ export class EmbeddedPowers {
         }
         this.recoveryAttempts += 1;
         const attempt = this.recoveryAttempts;
-        const reason = `Powers worker stopped${code != null ? ` with exit code ${code}` : signal ? ` after ${signal}` : ''}.`;
+        const reason = `Background process stopped${code != null ? ` with exit code ${code}` : signal ? ` after ${signal}` : ''}.`;
         this.emit({
           type: 'narration', id: `recovery-${now}`, seq: now, status: 'running',
-          doing: 'Recovering the Powers worker.',
+          doing: 'Recovering the background process.',
           why: reason,
-          using: 'Fluid worker supervisor',
+          using: 'Nova recovery system',
           progress: `Automatic recovery attempt ${attempt} of 2.`,
-          result: '', error: '', next: 'Restart the worker and verify its health before accepting another task.',
+          result: '', error: '', next: 'Restart the process and verify it before accepting another request.',
           confirmed: false, assumption: false,
-          speak: 'The Powers worker stopped. I am recovering it now.'
+          speak: 'The background process stopped. I am recovering it now.'
         });
         if (attempt > 2) {
           this.restarting = false;
           this.emit({
             type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'blocked',
-            doing: 'Automatic worker recovery stopped.',
-            why: 'The worker failed more than twice in the recovery window.',
-            using: 'Fluid worker supervisor',
+            doing: 'Automatic recovery stopped.',
+            why: 'The background process failed more than twice in the recovery window.',
+            using: 'Nova recovery system',
             progress: 'No command was replayed.', result: '', error: 'Recovery limit reached.',
             next: 'Review the preserved conversation and start a new task after the runtime is repaired.',
             confirmed: true, assumption: false,
@@ -109,21 +109,21 @@ export class EmbeddedPowers {
             await this.request('check', {}, 10000);
             this.emit({
               type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'completed',
-              doing: 'Recovered the Powers worker.',
-              why: 'The worker restarted after the failure.',
-              using: 'Fluid worker supervisor', progress: 'Health check passed.',
+              doing: 'Recovered the background process.',
+              why: 'The process restarted after the failure.',
+              using: 'Nova recovery system', progress: 'Health check passed.',
               result: 'Powers is ready for the next request.', error: '', next: '',
               confirmed: true, assumption: false,
-              speak: 'The Powers worker recovered and passed its health check.'
+              speak: 'The background process recovered and passed its health check.'
             });
           } catch (error) {
             this.emit({
               type: 'narration-update', id: `recovery-${now}`, seq: now, status: 'failed',
-              doing: 'Worker recovery failed.', why: 'The restarted worker did not pass its health check.',
-              using: 'Fluid worker supervisor', progress: 'The failed task was not replayed.', result: '',
+              doing: 'Recovery failed.', why: 'The restarted process did not pass its health check.',
+              using: 'Nova recovery system', progress: 'The failed request was not replayed.', result: '',
               error: String(error?.message || error).slice(0, 300), next: 'Keep the session open and wait for the next bounded recovery attempt.',
               confirmed: true, assumption: false,
-              speak: 'Worker recovery failed. I will keep the session safe and stop retrying this task.'
+              speak: 'Recovery failed. I will keep the session safe and stop retrying this request.'
             });
           }
         }, 250);
@@ -170,7 +170,7 @@ export class EmbeddedPowers {
     return new Promise((resolve, reject) => {
       const timer = timeoutMs > 0 ? setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error('Powers worker timed out.'));
+        reject(new Error('The background process timed out.'));
       }, timeoutMs) : null;
       this.pending.set(id, {
         resolve: value => { if (timer) clearTimeout(timer); resolve(value); },
@@ -215,10 +215,10 @@ export class EmbeddedPowers {
           result = await this.request('send', { text, messages: this.messages, selection: this.selection });
           break;
         } catch (error) {
-          const stopped = /Powers worker stopped/i.test(String(error?.message || error));
+          const stopped = /The background process stopped/i.test(String(error?.message || error));
           if (!stopped || replayedAfterWorkerExit || ac.signal.aborted) throw error;
           replayedAfterWorkerExit = true;
-          this.emit({ type: 'state', message: 'The worker stopped briefly. Recovering the active task…' });
+          this.emit({ type: 'state', message: 'The background process stopped briefly. Recovering your request…' });
           await new Promise(resolve => setTimeout(resolve, 900));
           this.active = ac;
           await this.request('check', {}, 10000);

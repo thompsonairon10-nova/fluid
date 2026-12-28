@@ -107,7 +107,7 @@ function startParallelTask(text){
  const child=spawn(bin,[join(base,'powers-worker.mjs')],{cwd:workspace,env:workerEnv(process.env,{NOVA_FLUID_WORKSPACE:workspace,NOVA_NODE_BIN:bin,NOVA_PROJECTS:workspace,NOVA_FLUID_SESSION_DIR:sessionDir,NOVA_FLUID_APP_DATA_DIR:app.getPath('userData'),NOVA_PROJECTS_DIR:workspace,NOVA_AGENT_ID:taskId}),stdio:['pipe','pipe','pipe']});
  const task={id:taskId,child,buffer:'',startedAt:Date.now(),active:true,pending:new Map(),controller:new AbortController()};taskWorkers.set(taskId,task);
  task.request=(op,payload={},timeout=12000)=>new Promise((resolve,reject)=>{
-  if(!task.active)return reject(new Error('The browser worker has stopped.'));
+  if(!task.active)return reject(new Error('The browser connection has stopped.'));
   const id=randomUUID();const timer=setTimeout(()=>{task.pending.delete(id);reject(new Error('Browser control timed out.'))},timeout);
   task.pending.set(id,{resolve,reject,timer});
   try{child.stdin.write(JSON.stringify({id,op,...payload})+'\n')}catch(error){clearTimeout(timer);task.pending.delete(id);reject(error)}
@@ -122,7 +122,7 @@ function startParallelTask(text){
   if(stopped)return;
   stopped=true;
   task.active=false;task.controller.abort();
-  for(const item of task.pending.values()){clearTimeout(item.timer);item.reject(new Error('The browser worker stopped.'))}task.pending.clear();
+  for(const item of task.pending.values()){clearTimeout(item.timer);item.reject(new Error('The browser connection stopped.'))}task.pending.clear();
   a2a.unregister(taskId);
   keepWorkspace=Boolean(event);
   if(event)send({...event,taskId});
@@ -131,7 +131,7 @@ function startParallelTask(text){
   killTimer=setTimeout(()=>child.kill('SIGKILL'),1500);
  }
  task.stop=()=>finish();
- child.stdin.on('error',()=>finish({type:'failure',message:'Worker input closed.'}));
+ child.stdin.on('error',()=>finish({type:'failure',message:'The work process input closed.'}));
  child.stdout.setEncoding('utf8');
  child.stdout.on('data',chunk=>{
   task.buffer+=chunk;
@@ -158,14 +158,14 @@ function startParallelTask(text){
       task.completed=true;taskWorkers.delete(taskId);send({type:'idle',taskId});schedule();
      }).catch(()=>finish(null));
     }
-    else finish(msg.ok?null:{type:'failure',message:String(msg.error||'Task worker failed').slice(0,300)});
+    else finish(msg.ok?null:{type:'failure',message:String(msg.error||'The work did not complete.').slice(0,300)});
    }
   }
  });
  child.stderr.on('data',chunk=>{if(!stopped)send({type:'terminal-output',channel:'stderr',text:String(chunk).slice(0,4000),taskId})});
  child.on('error',error=>finish({type:'failure',message:error.message}));
  child.on('close',()=>{
-  if(!stopped)finish({type:'failure',message:'Task worker stopped unexpectedly.'});
+  if(!stopped)finish({type:'failure',message:'The work stopped unexpectedly.'});
   clearTimeout(killTimer);
   taskWorkers.delete(taskId);
   if(browserTask===task){browserTask=null;resetVisual();}
@@ -173,7 +173,7 @@ function startParallelTask(text){
   schedule();
  });
  child.stdin.write(JSON.stringify({id:requestId,op:'send',text,selection:client?.selection||null})+'\n');
- send({type:'state',message:`Task ${taskWorkers.size} is working in its own worker.`,taskId});
+ send({type:'state',message:'Working on your request…',taskId});
  return taskId;
 }
 async function actualOpening(target,signal,source=client){

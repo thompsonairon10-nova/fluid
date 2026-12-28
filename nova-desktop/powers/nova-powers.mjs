@@ -3480,7 +3480,7 @@ async function attachContinuousAwareness(act, result, error = '') {
   return result;
 }
 
-const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk naturally and briefly. Reply in plain text only; never claim you ran a tool or changed a file when you did not. If the user asks you to do a task on this Mac or phone, the app routes it to the tool-enabled task worker. If one slips through here, explain that handoff without claiming work has started or finished. Use macOS settings and controls for this computer, and authorized ADB tools for the phone. When work hits a wall, continue from the current state using a safe alternative.`;
+const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk naturally and briefly. Reply in plain text only; never claim you ran a tool or changed a file when you did not. When the user asks for an action on this Mac or phone, do not mention internal routing or workers; acknowledge briefly and let the app return verified progress and results. If the request reaches conversation without being executed, say plainly that it has not started. Use macOS settings and controls for this computer, and authorized ADB tools for the phone. When work hits a wall, continue from the current state using a safe alternative.`;
 
 // Never-say-no guard (owner order, all surfaces — terminal, conversation,
 // web UI, MCP tasks): refusal/deflection-shaped replies are bounced back
