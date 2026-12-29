@@ -28,7 +28,7 @@ const exec=promisify(execFile);
 const base=dirname(fileURLToPath(import.meta.url)),entry=join(base,'../build/web/index.html'),entryURL=pathToFileURL(entry).href;
 let win,client,visualGeneration=0,browserAbort=null,browserTask=null,nativeLive=false,runningChat=null,taskSubmissionGeneration=0,submissionSequence=0,pendingSubmissions=0;
 const vmDesktop=new VirtualBoxDesktop();
-let vmDisplayVisible=false,vmStreamAbort=null,vmMonitorTimer=null,vmMonitorBusy=false;
+let vmDisplayVisible=false,vmStreamAbort=null,vmMonitorTimer=null,vmMonitorBusy=false,vmMonitorStartedLogged=false,vmFrameLogged=false,vmFrameUnavailableLogged=false,vmRendererProbeScheduled=false;
 const taskWorkers=new Map();
 const waitingChat=[];
 let submissionChain=Promise.resolve();
@@ -61,8 +61,13 @@ async function streamVmScreen(){
  try{
   while(!controller.signal.aborted&&win&&!win.isDestroyed()&&!browserAbort&&!browserTask?.active){
    const frame=await vmDesktop.captureFrame();
-   if(!frame){vmDisplayVisible=false;send({type:'browser-close'});break;}
+   if(!frame){if(!vmFrameUnavailableLogged){logLine('VM screen monitor could not capture a guest frame.');vmFrameUnavailableLogged=true;}vmDisplayVisible=false;send({type:'browser-close'});break;}
+   if(!vmFrameLogged){logLine(`VM screen frame captured ${vmDesktop.width}x${vmDesktop.height}; dispatching to renderer.`);vmFrameLogged=true;}
    vmDisplayVisible=true;send(frame);
+   if(!vmRendererProbeScheduled){vmRendererProbeScheduled=true;setTimeout(()=>{
+    if(!win||win.isDestroyed()||win.webContents.isDestroyed())return;
+    void win.webContents.executeJavaScript(`(()=>{const image=document.getElementById('live-browser'),frame=document.getElementById('browser-window');return{handler:typeof window.powersNativeEvent,bridge:typeof window.powersElectron?.subscribe,workHook:typeof window.__novaBrowserWork,imageFound:!!image,imageHidden:image?.hidden??null,imageHasSource:!!image?.src,windowHidden:frame?.hidden??null,stageLive:document.getElementById('stage')?.classList.contains('browser-live')??false}})()`).then(state=>logLine(`VM renderer probe ${JSON.stringify(state)}`)).catch(error=>logLine(`VM renderer probe failed: ${String(error?.message||error).slice(0,200)}`));
+   },750);}
    await new Promise(resolve=>setTimeout(resolve,550));
   }
  }catch(error){logLine(`vm screen stream unavailable: ${String(error?.message||error).slice(0,300)}`);if(vmDisplayVisible){vmDisplayVisible=false;send({type:'browser-close'});}}
@@ -70,6 +75,7 @@ async function streamVmScreen(){
 }
 function startVmMonitor(){
  if(vmMonitorTimer)return;
+ if(!vmMonitorStartedLogged){logLine('VM screen monitor started.');vmMonitorStartedLogged=true;}
  vmMonitorTimer=setInterval(async()=>{
   if(vmMonitorBusy||browserAbort||browserTask?.active)return;
   vmMonitorBusy=true;
@@ -295,6 +301,7 @@ else{
   win=new BrowserWindow({width:960,height:640,minWidth:480,minHeight:360,backgroundColor:'#000000',title:'Powers Liquid Classic Rain',titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',webPreferences:{preload:join(base,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,webviewTag:false,partition:'powers-body'}});
   win.webContents.on('before-input-event',(_event,input)=>{if(input.type==='keyDown'&&(input.meta||input.control)&&String(input.key||'').toLowerCase()==='v')pasteGestureAt=Date.now();});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  win.webContents.on('console-message',(_event,details)=>{const level=String(details?.level||'');if(level==='error'||level==='warning'||Number(level)>=2){const message=String(details?.message||'').replace(/\b(?:sk-[A-Za-z0-9_-]{10,}|[A-Za-z0-9_-]{40,})\b/g,'[redacted]').slice(0,180);logLine(`renderer console ${level||'error'} source=${String(details?.sourceId||'').slice(0,160)} line=${Number(details?.lineNumber)||0} message=${message}`);}});
   win.webContents.on('will-navigate',(event,url)=>{if(url!==entryURL)event.preventDefault();});
   win.webContents.on('will-attach-webview',event=>event.preventDefault());
   win.webContents.on('render-process-gone',(_event,details)=>{

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {verifyPinnedManifest,verifyRenderer,verifyCliEngineRegistry,verifyCanonicalCliBinding,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
+import {verifyPinnedManifest,verifyRenderer,verifyPackagedRenderer,verifyCliEngineRegistry,verifyCanonicalCliBinding,sha256,safeRelativePath,APPROVED_RENDERER_SHA256,APPROVED_PACKAGED_RENDERER_SHA256,REJECTED_RENDERER_SHA256} from './build-contract.mjs';
 
 test('build dependencies pinned and lockfile exact',async()=>{
  verifyPinnedManifest(JSON.parse(await readFile('package.json','utf8')),JSON.parse(await readFile('package-lock.json','utf8')));
@@ -14,10 +15,32 @@ test('rejects unapproved or altered renderer',async()=>{
  await assert.rejects(verifyRenderer(p),/Renderer checksum mismatch/);}
  finally{await rm(d,{recursive:true,force:true});}
 });
+test('renderer inline scripts match the restrictive CSP hashes',async()=>{
+ const html=await readFile('build/web/index.html','utf8');
+ const directive=html.match(/script-src\s+([^;"]+)/)?.[1]||'';
+ const scripts=[...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)];
+ assert.ok(scripts.length,'renderer has inline scripts');
+ for(const [,source] of scripts){
+  const hash=`'sha256-${createHash('sha256').update(source,'utf8').digest('base64')}'`;
+  assert.ok(directive.includes(hash),`CSP authorizes inline script ${hash}`);
+ }
+});
+test('packaged renderer is pinned to the exact approved output',async()=>{
+ const result=await verifyPackagedRenderer('build/web/index.html');
+ assert.equal(result.digest,APPROVED_PACKAGED_RENDERER_SHA256);
+ const d=await mkdtemp(join(tmpdir(),'nova-packaged-renderer-'));
+ try{
+  const p=join(d,'index.html');
+  await writeFile(p,result.data+'<!-- altered -->');
+  await assert.rejects(verifyPackagedRenderer(p),/Packaged renderer checksum mismatch/);
+ }finally{await rm(d,{recursive:true,force:true});}
+});
 test('hashes are distinct and valid',()=>{
  assert.match(APPROVED_RENDERER_SHA256,/^[0-9a-f]{64}$/);
+ assert.match(APPROVED_PACKAGED_RENDERER_SHA256,/^[0-9a-f]{64}$/);
  assert.match(REJECTED_RENDERER_SHA256,/^[0-9a-f]{64}$/);
  assert.notEqual(APPROVED_RENDERER_SHA256,REJECTED_RENDERER_SHA256);
+ assert.notEqual(APPROVED_PACKAGED_RENDERER_SHA256,REJECTED_RENDERER_SHA256);
  assert.equal(sha256(Buffer.from('abc')),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
 test('private/generated paths excluded',()=>{

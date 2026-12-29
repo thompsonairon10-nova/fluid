@@ -1,18 +1,38 @@
 import { readFile, writeFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { verifyRenderer } from './build-contract.mjs';
+import { verifyRenderer, verifyPackagedRenderer } from './build-contract.mjs';
 
 const approvedPath = resolve('build/approved/index.html');
 const fallbackPath = resolve('build/web/index.html');
+const outputPath = resolve('build/web/index.html');
+const marker = 'NOVA_LIVE_NARRATION_ENGINE_V1';
+function refreshInlineScriptCsp(html) {
+  const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  if (!scripts.length) throw new Error('Approved renderer has no inline scripts to authorize.');
+  if (!/script-src\s+[^;]+/.test(html)) throw new Error('Renderer CSP has no script-src directive.');
+  const hashes = scripts.map(([, source]) => `'sha256-${createHash('sha256').update(source, 'utf8').digest('base64')}'`);
+  const next = html.replace(/script-src\s+[^;]+/, `script-src ${hashes.join(' ')}`);
+  return next;
+}
+try {
+  await stat(outputPath);
+  const existing = await verifyPackagedRenderer(outputPath);
+  if (existing.data.includes(marker)) {
+    const refreshed = refreshInlineScriptCsp(existing.data);
+    if (refreshed !== existing.data) await writeFile(outputPath, refreshed);
+    console.log(`Verified existing approved renderer (${existing.digest}); refreshed its inline script CSP and skipped reinjection.`);
+    process.exit(0);
+  }
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 let sourcePath = approvedPath;
 try { await stat(sourcePath); } catch { sourcePath = fallbackPath; }
-const outputPath = resolve('build/web/index.html');
 const approved = await verifyRenderer(sourcePath);
 let html = await readFile(sourcePath, 'utf8');
-const marker = 'NOVA_LIVE_NARRATION_ENGINE_V1';
 if ((await readFile(sourcePath, 'utf8')).includes(marker)) {
-  if (sourcePath !== outputPath) await writeFile(outputPath, await readFile(sourcePath, 'utf8'));
+  if (sourcePath !== outputPath) await writeFile(outputPath, refreshInlineScriptCsp(await readFile(sourcePath, 'utf8')));
   console.log('Renderer already includes the narration engine; skipped reinjection.');
   process.exit(0);
 }
@@ -315,4 +335,5 @@ const settingsStyleHash=createHash('sha256').update(settingsCss).digest('base64'
 const browserControlStyleHash=createHash('sha256').update(browserControlCss).digest('base64');
 if(!/style-src[^;]*'sha256-[^']+'/.test(html))throw Error('Approved renderer style policy not found.');
 html=html.replace(/style-src 'sha256-[^']+'/,match=>`${match} 'sha256-${slashStyleHash}' 'sha256-${settingsStyleHash}' 'sha256-${browserControlStyleHash}'`);
-await writeFile(outputPath,html);console.log(`Built ${outputPath} from approved renderer ${approved.digest} with ${marker}.`);
+html = refreshInlineScriptCsp(html);
+await writeFile(outputPath,html);console.log(`Built ${outputPath} from approved renderer ${approved.digest} with ${marker} and a matching inline script CSP.`);

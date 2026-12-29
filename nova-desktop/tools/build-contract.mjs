@@ -2,7 +2,8 @@ import { readFile, stat, lstat, cp, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
-export const APPROVED_RENDERER_SHA256 = '212dec42d54769b3f5760e7996f2832fcd70841931107893371a165eda2f9d81';
+export const APPROVED_RENDERER_SHA256 = 'f645aaeaddc58c814b2c272c6c0892ee5ff13b6e5d2d4290abaa621c39702c19';
+export const APPROVED_PACKAGED_RENDERER_SHA256 = 'a5d5049859d1f9a240af2144ed13cbec01600d30725c9b583aaa3e7c860a0815';
 export const REJECTED_RENDERER_SHA256 = 'aa6d45a3502e6cef92225f940eeefb6d7ec96a9f8905d6d74e099759ed233e6a';
 export const TOOLCHAIN = Object.freeze({ electron: '45.8.2', '@electron/packager': '20.3.1', esbuild: '0.28.2' });
 export const NOVA_JPEG_SHA256 = '5fabdf37c058a3e69480aacae058ec620a17d9e0cef62759c75d237b1322a469';
@@ -48,9 +49,9 @@ export async function verifyPackagedRenderer(path) {
   await requireFile(path);
   const data = await readFile(path, 'utf8');
   const digest = sha256(data);
-  if (digest !== APPROVED_RENDERER_SHA256 && !data.includes('NOVA_LIVE_NARRATION_ENGINE_V1')) {
-    throw new Error('Packaged renderer is neither the approved renderer nor the approved renderer with the live narration engine.');
-  }
+  if (digest !== APPROVED_PACKAGED_RENDERER_SHA256) throw new Error(
+    'Packaged renderer checksum mismatch: '+digest+'\n'+
+    'Rebuild from the exact approved renderer and verify the generated CSP hash.');
   return { path, digest, data };
 }
 export async function verifyCliEngineRegistry({ cliRoot, runtimeRoot }) {
