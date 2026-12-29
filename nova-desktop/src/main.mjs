@@ -14,6 +14,7 @@ import {loadSession,saveSession} from './session-store.mjs';
 import {A2ABus,a2aEnvelope} from './a2a-bus.mjs';
 import {safeScreenText} from './guard.mjs';
 import {guardOutputPipe} from './stdio.mjs';
+import {VirtualBoxDesktop} from './virtualbox-desktop.mjs';
 
 // Refuse Node-helper argv. Syntax checkers that still spawn this binary
 // must not open a second GUI or replace the live session.
@@ -26,6 +27,8 @@ if (helperArg) {
 const exec=promisify(execFile);
 const base=dirname(fileURLToPath(import.meta.url)),entry=join(base,'../build/web/index.html'),entryURL=pathToFileURL(entry).href;
 let win,client,visualGeneration=0,browserAbort=null,browserTask=null,nativeLive=false,runningChat=null,taskSubmissionGeneration=0,submissionSequence=0,pendingSubmissions=0;
+const vmDesktop=new VirtualBoxDesktop();
+let vmDisplayVisible=false,vmStreamAbort=null,vmMonitorTimer=null,vmMonitorBusy=false;
 const taskWorkers=new Map();
 const waitingChat=[];
 let submissionChain=Promise.resolve();
@@ -50,7 +53,32 @@ guardOutputPipe(process.stderr,()=>{});
 process.on('uncaughtException',error=>reportFatalMainError('Powers Liquid main-process error',error));
 process.on('unhandledRejection',reason=>reportFatalMainError('Powers Liquid main-process rejection',reason));
 const send=e=>{if(e?.text)e={...e,text:safeScreenText(e.text,100000)};if(e?.message)e={...e,message:safeScreenText(e.message,300)};if(e?.log)e={...e,log:safeScreenText(e.log,24000)};if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('powers:event',e);};
-function stopBrowser(){browserAbort?.abort();browserAbort=null;send({type:'browser-close'});}
+function stopVmStream(){vmStreamAbort?.abort();vmStreamAbort=null;}
+function stopBrowser(){browserAbort?.abort();browserAbort=null;stopVmStream();vmDisplayVisible=false;void vmDesktop.close();send({type:'browser-close'});}
+async function streamVmScreen(){
+ if(vmStreamAbort||browserAbort||browserTask?.active)return;
+ const controller=new AbortController();vmStreamAbort=controller;
+ try{
+  while(!controller.signal.aborted&&win&&!win.isDestroyed()&&!browserAbort&&!browserTask?.active){
+   const frame=await vmDesktop.captureFrame();
+   if(!frame){vmDisplayVisible=false;send({type:'browser-close'});break;}
+   vmDisplayVisible=true;send(frame);
+   await new Promise(resolve=>setTimeout(resolve,550));
+  }
+ }catch(error){logLine(`vm screen stream unavailable: ${String(error?.message||error).slice(0,300)}`);if(vmDisplayVisible){vmDisplayVisible=false;send({type:'browser-close'});}}
+ finally{if(vmStreamAbort===controller)vmStreamAbort=null;}
+}
+function startVmMonitor(){
+ if(vmMonitorTimer)return;
+ vmMonitorTimer=setInterval(async()=>{
+  if(vmMonitorBusy||browserAbort||browserTask?.active)return;
+  vmMonitorBusy=true;
+  try{if(await vmDesktop.isRunning()){if(!vmStreamAbort)void streamVmScreen();}else if(vmDisplayVisible){stopVmStream();vmDisplayVisible=false;send({type:'browser-close'});}}
+  catch(error){logLine(`vm status check failed: ${String(error?.message||error).slice(0,300)}`);}
+  finally{vmMonitorBusy=false;}
+ },1500);
+ vmMonitorTimer.unref?.();
+}
 function resetVisual(){
  visualGeneration++;stopBrowser();if(browserTask?.completed){const stale=browserTask;browserTask=null;stale.stop?.();}if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}
 }
@@ -273,7 +301,7 @@ else{
    logLine(`renderer gone reason=${details?.reason||''} exit=${details?.exitCode??''}`);
    send({type:'failure',message:'The interface process stopped. Conversation in this window may need a reload; Fluid itself stayed open.'});
   });
-  win.webContents.on('did-finish-load',()=>{logLine(`loaded ${win.webContents.getURL()}`);send(client.historyEvent?.());});
+  win.webContents.on('did-finish-load',()=>{logLine(`loaded ${win.webContents.getURL()}`);send(client.historyEvent?.());startVmMonitor();});
   voice(win,entryURL,send);
   client=new PowersClient({emit:event=>{
    if(event.type==='connection')console.log('Powers runtime', event.embedded===true,event.connected===true);
@@ -329,8 +357,6 @@ else{
   ipcMain.handle('powers:browser-control',async(e,action,payload={})=>{
    if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==entryURL)throw Error('Invalid frame');
    if(!['takeover','return','input'].includes(action))throw Error('Unsupported browser control action.');
-   const source=browserTask?.active?browserTask:client;
-   if(!source?.active)throw Error('There is no active isolated browser session.');
    if(action==='input'){
     if(!payload||typeof payload!=='object'||!['move','click','down','up','scroll','type','press'].includes(payload.type))throw Error('Unsupported browser input.');
     if((['move','click','down'].includes(payload.type)||(payload.type==='up'&&(payload.x!==undefined||payload.y!==undefined)))&&(!Number.isFinite(payload.x)||!Number.isFinite(payload.y)||payload.x<0||payload.x>1||payload.y<0||payload.y>1))throw Error('Invalid browser pointer position.');
@@ -338,6 +364,9 @@ else{
     if(payload.type==='type'&&(typeof payload.text!=='string'||payload.text.length>1000||/[\u0000]/.test(payload.text)))throw Error('Browser typing is limited to 1,000 characters.');
     if(payload.type==='press'&&(typeof payload.key!=='string'||payload.key.length>40))throw Error('Invalid browser key.');
    }
+   if(vmDisplayVisible&&!browserAbort)return vmDesktop.control(action,payload);
+   const source=browserTask?.active?browserTask:client;
+   if(!source?.active)throw Error('There is no active isolated browser session.');
    return source.browserControl(action,payload);
   });
   ipcMain.on('powers:request',(event,type,text,lane='task')=>{
@@ -347,9 +376,9 @@ else{
    else if(type==='cancel'){resetVisual();stopTasks();client.cancel();send({type:'idle'});}
   });
   win.on('focus',()=>{if(nativeLive){nativeLive=false;send({type:'native-handoff',state:'returned'});}});
-  win.on('closed',()=>{resetVisual();stopTasks();client.cancel();win=null;});
+  win.on('closed',()=>{resetVisual();clearInterval(vmMonitorTimer);vmMonitorTimer=null;void vmDesktop.close();stopTasks();client.cancel();win=null;});
   app.on('activate',()=>{if(win&&!win.isDestroyed()){win.show();win.focus();}});
-  app.on('before-quit',()=>{stopTasks();try{client?.cancel();}catch{}});
+  app.on('before-quit',()=>{clearInterval(vmMonitorTimer);vmMonitorTimer=null;stopVmStream();void vmDesktop.close();stopTasks();try{client?.cancel();}catch{}});
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Powers Liquid',submenu:[{role:'quit'}]},{label:'View',submenu:[{role:'togglefullscreen'}]}]));
   void win.loadFile(entry);
  }).catch(error=>reportFatalMainError('Powers Liquid could not start',error));
