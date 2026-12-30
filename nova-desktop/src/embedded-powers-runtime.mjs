@@ -2,7 +2,10 @@ import * as zlib from 'node:zlib';
 
 import {promisify} from 'node:util';
 const inflateFrame = promisify(zlib.inflate);
-async function validBrowserPng(data) {
+async function validBrowserPng(data,signal) {
+  // Bound checksum work per event-loop turn, including runs of small chunks.
+  const budget=64*1024;
+  let remaining=budget, endedData=false;
   if (data.length < 45 || data.length > 33554432 || data.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') return false;
   const chunks = [];
   let expected=0, color, depth, palette=false;
@@ -11,16 +14,29 @@ async function validBrowserPng(data) {
     const size=data.readUInt32BE(i), end=i+8+size;
     if (end+4>data.length) return false;
     const type=data.toString('latin1',i+4,i+8);
-    const bytes=data.subarray(i+4,end);
-    let crc;
-    if (zlib.crc32) crc=zlib.crc32(bytes);
-    else {
-      crc=-1;
-      for (const byte of bytes) {
-        crc ^= byte;
-        for(let bit=0;bit<8;bit++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type)) return false;
+    if (/^[A-Z]/.test(type) && !['IHDR','PLTE','IDAT','IEND'].includes(type)) return false;
+    if (chunks.length && type!=='IDAT') endedData=true;
+    if (type==='IDAT' && endedData) return false;
+    let crc=0;
+    for (let start=i+4;start<end;) {
+      if (remaining<12) {
+        await new Promise(resolve=>setImmediate(resolve));
+        if (signal.aborted) return false;
+        remaining=budget;
       }
-      crc=(~crc)>>>0;
+      const part=data.subarray(start,Math.min(start+remaining,end));
+      if (zlib.crc32) crc=zlib.crc32(part,crc);
+      else {
+        crc=~crc;
+        for (const byte of part) {
+          crc^=byte;
+          for(let bit=0;bit<8;bit++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+        }
+        crc=(~crc)>>>0;
+      }
+      start+=part.length;
+      remaining-=part.length;
     }
     if (crc!==data.readUInt32BE(end)) return false;
     const body=data.subarray(i+8,end);
@@ -53,7 +69,7 @@ async function validBrowserPng(data) {
       if (size || end+4!==data.length || !chunks.length) return false;
       try {
         const raw=await inflateFrame(Buffer.concat(chunks),{maxOutputLength:expected});
-        if (raw.length!==expected) return false;
+        if (signal.aborted || raw.length!==expected) return false;
         let offset=0;
         for(const pass of passes) for(;offset<pass.end;offset+=pass.stride) if(raw[offset]>4) return false;
         return true;
@@ -397,7 +413,7 @@ export class EmbeddedPowers {
    if(signal.aborted||!status?.open)return null;
    const shot=await SisterBrowser.captureFrame();
    if(signal.aborted||!shot?.ok||!Buffer.isBuffer(shot.data))return null;
-   if(!await validBrowserPng(shot.data)||signal.aborted)return null;
+   if(!await validBrowserPng(shot.data,signal)||signal.aborted)return null;
    return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){

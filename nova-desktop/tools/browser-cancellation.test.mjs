@@ -36,4 +36,33 @@ test('browser preview respects cancellation and validates PNG framing',async t=>
  assert.ok(await frame(new AbortController().signal));
  b.captureFrame=async()=>({ok:true,data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAQAAAGSi+DXAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64')});
  assert.ok(await frame(new AbortController().signal));
+
+ const {crc32}=await import('node:zlib');
+ function chunk(type,body=Buffer.alloc(0)){
+   const out=Buffer.alloc(12+body.length);
+   out.writeUInt32BE(body.length);
+   out.write(type,4);
+   body.copy(out,8);
+   out.writeUInt32BE(crc32(out.subarray(4,-4)),out.length-4);
+   return out;
+ }
+ const header=png.subarray(0,33), end=png.subarray(-12);
+ const compressed=png.subarray(41,-16);
+ const first=chunk('IDAT',compressed.subarray(0,3));
+ const last=chunk('IDAT',compressed.subarray(3));
+ const preview=(parts,signal=new AbortController().signal)=>{
+   b.captureFrame=async()=>({ok:true,data:Buffer.concat([header,...parts,end])});
+   return frame(signal);
+ };
+ assert.ok(await preview([first,last]));
+ assert.equal(await preview([first,chunk('aaAa'),last]),null);
+ assert.equal(await preview([chunk('ABCD'),first,last]),null);
+ assert.equal(await preview([chunk('aaaa'),first,last]),null);
+ const large=chunk('aaAa',Buffer.alloc(200000));
+ assert.ok(await preview([large,first,last]));
+ const cancel=new AbortController();
+ setImmediate(()=>cancel.abort());
+ assert.equal(await preview([large,first,last],cancel.signal),null);
+ large[100000]^=1;
+ assert.equal(await preview([large,first,last]),null);
 });
