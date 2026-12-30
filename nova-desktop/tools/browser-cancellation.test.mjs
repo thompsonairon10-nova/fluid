@@ -30,4 +30,10 @@ test('browser preview respects cancellation and validates PNG framing',async t=>
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64');
  b.captureFrame=async()=>({ok:true,data:png});
  assert.equal((await frame(new AbortController().signal)).data,'data:image/png;base64,'+png.toString('base64'));
+ b.captureFrame=async()=>({ok:true,data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==','base64')});
+ assert.ok(await frame(new AbortController().signal));
+ b.captureFrame=async()=>({ok:true,data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAAA1BMVEUAAACnej3aAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==','base64')});
+ assert.ok(await frame(new AbortController().signal));
+ b.captureFrame=async()=>({ok:true,data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAQAAAGSi+DXAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64')});
+ assert.ok(await frame(new AbortController().signal));
 });

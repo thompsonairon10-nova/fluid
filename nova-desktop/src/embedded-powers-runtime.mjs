@@ -1,10 +1,12 @@
 import * as zlib from 'node:zlib';
 
-// Browser captures are non-interlaced 8-bit RGB or RGBA PNGs.
-function validBrowserPng(data) {
+import {promisify} from 'node:util';
+const inflateFrame = promisify(zlib.inflate);
+async function validBrowserPng(data) {
   if (data.length < 45 || data.length > 33554432 || data.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') return false;
   const chunks = [];
-  let stride, rows;
+  let expected=0, color, depth, palette=false;
+  const passes=[];
   for (let i=8; i+12<=data.length;) {
     const size=data.readUInt32BE(i), end=i+8+size;
     if (end+4>data.length) return false;
@@ -24,18 +26,36 @@ function validBrowserPng(data) {
     const body=data.subarray(i+8,end);
     if (i===8 && type!=='IHDR') return false;
     if (type==='IHDR') {
-      if (i!==8 || size!==13 || body[8]!==8 || ![2,6].includes(body[9]) || body[10] || body[11] || body[12]) return false;
-      const width=body.readUInt32BE(0);
-      rows=body.readUInt32BE(4);
-      stride=1+width*(body[9]===6?4:3);
-      if (!width || !rows || rows*stride>67108864) return false;
-    } else if (type==='IDAT') chunks.push(body);
+      if (i!==8 || size!==13 || body[10] || body[11] || body[12]>1) return false;
+      const width=body.readUInt32BE(0), height=body.readUInt32BE(4);
+      depth=body[8];
+      color=body[9];
+      const channels=[1,0,3,1,2,0,4][color];
+      if (!channels || !width || !height || width*height>67108864) return false;
+      if (![1,2,4,8,16].includes(depth) || (depth<8 && color!==0 && color!==3) || (color===3 && depth===16)) return false;
+      // Adam7 passes each carry a filter byte per nonempty scanline.
+      const layout=body[12] ? [[0,0,8,8],[4,0,8,8],[0,4,4,8],[2,0,4,4],[0,2,2,4],[1,0,2,2],[0,1,1,2]] : [[0,0,1,1]];
+      for (const [x,y,dx,dy] of layout) {
+        if (width<=x || height<=y) continue;
+        const stride=1+Math.ceil(Math.ceil((width-x)/dx)*channels*depth/8);
+        expected+=stride*Math.ceil((height-y)/dy);
+        if (expected>67108864) return false;
+        passes.push({stride,end:expected});
+      }
+    } else if (type==='PLTE') {
+      if (palette || chunks.length || color===0 || color===4 || !size || size%3 || size>768 || (color===3 && size>3*2**depth)) return false;
+      palette=true;
+    } else if (type==='IDAT') {
+      if (color===3 && !palette) return false;
+      chunks.push(body);
+    }
     else if (type==='IEND') {
       if (size || end+4!==data.length || !chunks.length) return false;
       try {
-        const raw=zlib.inflateSync(Buffer.concat(chunks),{maxOutputLength:rows*stride});
-        if (raw.length!==rows*stride) return false;
-        for(let offset=0;offset<raw.length;offset+=stride) if(raw[offset]>4) return false;
+        const raw=await inflateFrame(Buffer.concat(chunks),{maxOutputLength:expected});
+        if (raw.length!==expected) return false;
+        let offset=0;
+        for(const pass of passes) for(;offset<pass.end;offset+=pass.stride) if(raw[offset]>4) return false;
         return true;
       } catch { return false; }
     }
@@ -377,7 +397,7 @@ export class EmbeddedPowers {
    if(signal.aborted||!status?.open)return null;
    const shot=await SisterBrowser.captureFrame();
    if(signal.aborted||!shot?.ok||!Buffer.isBuffer(shot.data))return null;
-   if(!validBrowserPng(shot.data))return null;
+   if(!await validBrowserPng(shot.data)||signal.aborted)return null;
    return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){
