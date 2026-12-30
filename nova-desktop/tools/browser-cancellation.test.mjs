@@ -24,7 +24,10 @@ test('browser preview respects cancellation and validates PNG framing',async t=>
  b.captureFrame=async()=>({ok:true,data:Buffer.from('89504e4700000000','hex')});
  b.pointer=()=>null;
  assert.equal(await frame(new AbortController().signal),null);
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+ const bad=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+ b.captureFrame=async()=>({ok:true,data:bad});
+ assert.equal(await frame(new AbortController().signal),null);
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64');
  b.captureFrame=async()=>({ok:true,data:png});
  assert.equal((await frame(new AbortController().signal)).data,'data:image/png;base64,'+png.toString('base64'));
 });

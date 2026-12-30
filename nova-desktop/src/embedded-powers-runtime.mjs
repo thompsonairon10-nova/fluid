@@ -1,3 +1,48 @@
+import * as zlib from 'node:zlib';
+
+// Browser captures are non-interlaced 8-bit RGB or RGBA PNGs.
+function validBrowserPng(data) {
+  if (data.length < 45 || data.length > 33554432 || data.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') return false;
+  const chunks = [];
+  let stride, rows;
+  for (let i=8; i+12<=data.length;) {
+    const size=data.readUInt32BE(i), end=i+8+size;
+    if (end+4>data.length) return false;
+    const type=data.toString('latin1',i+4,i+8);
+    const bytes=data.subarray(i+4,end);
+    let crc;
+    if (zlib.crc32) crc=zlib.crc32(bytes);
+    else {
+      crc=-1;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for(let bit=0;bit<8;bit++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+      }
+      crc=(~crc)>>>0;
+    }
+    if (crc!==data.readUInt32BE(end)) return false;
+    const body=data.subarray(i+8,end);
+    if (i===8 && type!=='IHDR') return false;
+    if (type==='IHDR') {
+      if (i!==8 || size!==13 || body[8]!==8 || ![2,6].includes(body[9]) || body[10] || body[11] || body[12]) return false;
+      const width=body.readUInt32BE(0);
+      rows=body.readUInt32BE(4);
+      stride=1+width*(body[9]===6?4:3);
+      if (!width || !rows || rows*stride>67108864) return false;
+    } else if (type==='IDAT') chunks.push(body);
+    else if (type==='IEND') {
+      if (size || end+4!==data.length || !chunks.length) return false;
+      try {
+        const raw=zlib.inflateSync(Buffer.concat(chunks),{maxOutputLength:rows*stride});
+        if (raw.length!==rows*stride) return false;
+        for(let offset=0;offset<raw.length;offset+=stride) if(raw[offset]>4) return false;
+        return true;
+      } catch { return false; }
+    }
+    i=end+4;
+  }
+  return false;
+}
 import {bindDesktopRuntime} from '../powers/desktop-health.mjs';
 import {commandRoute,shapeCommand} from '../Resources/shapes.js';
 import {launchGui,openMacUrl} from './nova-gui-app.mjs';
@@ -332,9 +377,7 @@ export class EmbeddedPowers {
    if(signal.aborted||!status?.open)return null;
    const shot=await SisterBrowser.captureFrame();
    if(signal.aborted||!shot?.ok||!Buffer.isBuffer(shot.data))return null;
-   const data=shot.data;
-   if(data.length<45||data.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
-      data.subarray(-12).toString('hex')!=='0000000049454e44ae426082')return null;
+   if(!validBrowserPng(shot.data))return null;
    return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){
