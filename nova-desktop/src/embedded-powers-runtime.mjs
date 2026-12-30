@@ -325,10 +325,16 @@ export class EmbeddedPowers {
     return mod.desktopSetApprovalRequired(required);
   }
   async browserFrame(signal){
+    if(signal.aborted)return null;
     const {SisterBrowser}=await import(pathToFileURL(join(resolvePowersCliRoot(), 'nova-browser.mjs')).href);
-   if(signal.aborted||!(await SisterBrowser.status()).open)return null;
+   if(signal.aborted)return null;
+   const status=await SisterBrowser.status();
+   if(signal.aborted||!status?.open)return null;
    const shot=await SisterBrowser.captureFrame();
-   if(!shot.ok||signal.aborted||!Buffer.isBuffer(shot.data)||shot.data.length<8||shot.data.readUInt32BE(0)!==0x89504e47)return null;
+   if(signal.aborted||!shot?.ok||!Buffer.isBuffer(shot.data))return null;
+   const data=shot.data;
+   if(data.length<45||data.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
+      data.subarray(-12).toString('hex')!=='0000000049454e44ae426082')return null;
    return {type:'browser-frame',data:'data:image/png;base64,'+shot.data.toString('base64'),pointer:SisterBrowser.pointer()}
   }
   async browserControl(action,payload={}){
