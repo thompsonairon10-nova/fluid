@@ -26,4 +26,27 @@ for(const basin of [false,true]) {
   assert.deepEqual(a.v,b.v);
   assert.deepEqual(a.p,b.p);
 }
+
+
+// Force traps after successful initialization. Both hot paths must fall back.
+for (const operation of ['velocity', 'energy']) {
+  let calls = 0;
+  const trap = () => { calls++; throw new WebAssembly.RuntimeError('test trap'); };
+  const fake = {
+    Module: class {},
+    Instance: class {
+      exports = {memory: {buffer: new ArrayBuffer(65536)}, frame: () => 0,
+                 velocities: trap, energy: trap};
+    }
+  };
+  const kernel = new Function('WebAssembly', 'return (' + bridge.toString() + ')("")')(fake);
+  const v = new Float32Array([42]);
+  const fail = () => operation === 'velocity'
+    ? kernel.velocity(v,v,1,v) : kernel.energy(v);
+  assert.equal(fail(),operation === 'velocity' ? false : null);
+  assert.equal(kernel.energy(samples),null);
+  assert.equal(kernel.velocity(v,v,1,v),false);
+  assert.equal(calls,1);
+  assert.equal(v[0],42);
+}
 console.log('Rust/Wasm renderer, CSP, audio energy, particle parity and fallback passed');

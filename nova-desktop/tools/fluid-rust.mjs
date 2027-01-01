@@ -21,19 +21,30 @@ export function bridge(base64) {
     const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
     const wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
     const data = new Float32Array(wasm.memory.buffer, wasm.frame(), 16384);
+    let disabled = false;
     return {
       velocity(p, old, dt, v) {
-        if (p.length > 8192 || old.length !== p.length || v.length !== p.length) return false;
-        data.set(p);
-        data.set(old, p.length);
-        if (!wasm.velocities(p.length, dt)) return false;
-        v.set(data.subarray(0, p.length));
-        return true;
+        if (disabled || p.length > 8192 || old.length !== p.length || v.length !== p.length) return false;
+        try {
+          data.set(p);
+          data.set(old, p.length);
+          if (!wasm.velocities(p.length, dt)) return false;
+          v.set(data.subarray(0, p.length));
+          return true;
+        } catch {
+          disabled = true;
+          return false;
+        }
       },
       energy(samples) {
-        if (!(samples instanceof Float32Array) || samples.length > 8192) return null;
-        data.set(samples);
-        return wasm.energy(samples.length);
+        if (disabled || !(samples instanceof Float32Array) || samples.length > 8192) return null;
+        try {
+          data.set(samples);
+          return wasm.energy(samples.length);
+        } catch {
+          disabled = true;
+          return null;
+        }
       }
     };
   } catch { return null; }
@@ -71,7 +82,7 @@ export function prepareRenderer(base, mode = process.env.NOVA_RUST_FLUID ?? 'aut
   }
   const data = integrate(base.data, compile());
   const digest = createHash('sha256').update(data).digest('hex');
-  if (digest !== 'c9a92f4a91ce78e6171d5ea16e50b879760f03acad0e3e88859af7ecede7a6ba') {
+  if (digest !== '8513a4771971238bea0a21ddb1538f608336389f4dc23c5053ca50c006c80156') {
     if (mode === '1') throw Error('Rust renderer checksum mismatch. Check rustc version.');
     console.warn('Unrecognized Rust renderer output. Keeping the verified JS renderer.');
     return base;
