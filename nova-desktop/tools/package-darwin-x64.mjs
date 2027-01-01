@@ -1,3 +1,4 @@
+import { prepareRenderer } from './fluid-rust.mjs';
 import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile, stat, realpath } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -40,7 +41,12 @@ try {
  const manifest=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
  const lock=JSON.parse(await readFile(join(root,'package-lock.json'),'utf8'));
  verifyPinnedManifest(manifest,lock);
- const renderer=await selectRenderer(root);
+ const base=await selectRenderer(root);
+ await verifyPackagedRenderer(base.path);
+ const renderer=prepareRenderer(base);
+ async function checkStaged(path) {
+   if (sha256(await readFile(path)) !== renderer.digest) throw Error('Staged renderer mismatch');
+ }
  run(process.execPath,['tools/verify-package-inputs.mjs'],{cwd:root});
  stage=await mkdtemp(join(tmpdir(),'nova-fluid-package-'));
  for(const dir of ['src','Resources','assets','Nova-Powers-CLI'])await copySourceTree(join(root,dir),join(stage,dir));
@@ -64,7 +70,7 @@ try {
  installRuntime(join(stage,'Nova-Powers-CLI'));
  await mkdir(join(stage,'build/web'),{recursive:true});
  await writeFile(join(stage,'build/web/index.html'),renderer.data);
- await verifyPackagedRenderer(join(stage,'build/web/index.html'));
+ await checkStaged(join(stage,'build/web/index.html'));
  await writeFile(join(stage,'package.json'),JSON.stringify({name:manifest.name,version:manifest.version,private:true,type:'module',main:'src/main.mjs',description:'NOVA Powers standalone desktop'},null,2)+'\n');
  run('xcrun',['swiftc','-O','-framework','Cocoa','-framework','CoreGraphics',join(stage,'src/native-probe.swift'),'-o',join(stage,'build/native-window-probe')],{env:{...process.env,MACOSX_DEPLOYMENT_TARGET:'13.0'}});
  // The ZIP contains ICNS. GitHub may store the exact supplied JPEG in
@@ -88,7 +94,7 @@ try {
  if(results.length!==1)throw Error('Expected a single native application output.');
  const app=join(results[0],APP_NAME+'.app');
  const resource=join(app,'Contents/Resources/app');
- await verifyPackagedRenderer(join(resource,'build/web/index.html'));
+ await checkStaged(join(resource,'build/web/index.html'));
  await requireFile(join(resource,'Nova-Powers-CLI/nova-powers.mjs'));
  await requireFile(join(resource,'powers/nova-powers.mjs'));
  await requireFile(join(resource,'build/native-window-probe'));
